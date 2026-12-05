@@ -27,6 +27,15 @@ template("yt_comp_nodes_dq_variant") {
     forward_variables_from(invoker, [ "link_slot_provides" ])
 
     sources = variant_sources
+    if (host_os != "linux") {
+      # ya.make.inc: the RPC and block readers only IF(LINUX)
+      sources -= [
+        "//yt/yql/providers/yt/comp_nodes/dq/dq_yt_block_reader.cpp",
+        "//yt/yql/providers/yt/comp_nodes/dq/dq_yt_rpc_helpers.cpp",
+        "//yt/yql/providers/yt/comp_nodes/dq/dq_yt_rpc_reader.cpp",
+        "//yt/yql/providers/yt/comp_nodes/dq/stream_decoder.cpp",
+      ]
+    }
 
     cflags = [ "-Wno-unused-parameter" ]
 
