@@ -13,12 +13,21 @@ library("infer_schema") {
     "//yql/essentials/utils/log",
     # "//yt/cpp/mapreduce/common",
     # "//yt/yql/providers/yt/lib/yt_rpc_helpers",
-    "//yt/yt/client",
     # "//yt/yt/library/auth",
   ]
 
   sources = [
     "infer_schema.cpp",
-    "infer_schema_rpc.cpp",
   ]
+
+  # ya.make: IF (LINUX) ... ELSE()
+  if (host_os == "linux") {
+    sources += [ "infer_schema_rpc.cpp" ]
+  } else {
+    sources += [ "infer_schema_rpc_impl.cpp" ]
+  }
+
+  if (host_os == "linux") {
+    deps += [ "//yt/yt/client" ]
+  }
 }

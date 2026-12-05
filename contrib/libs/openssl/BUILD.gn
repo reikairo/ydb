@@ -3,11 +3,6 @@ config("public_config") {
 }
 
 config("private_config") {
-    asmflags = [
-        "-mavx512bw",
-        "-mavx512ifma",
-        "-mavx512vl",
-    ]
     cflags = [
         "-Wno-everything",
     ]
@@ -25,16 +20,7 @@ config("private_config") {
         "KECCAK1600_ASM",
         "ENGINESDIR=\"/usr/local/lib/engines-1.1\"",
         "OPENSSLDIR=\"/usr/local/ssl\"",
-        "GHASH_ASM",
         "L_ENDIAN",
-        "MD5_ASM",
-        "OPENSSL_BN_ASM_GF2m",
-        "OPENSSL_BN_ASM_MONT5",
-        "OPENSSL_IA32_SSE2",
-        "PADLOCK_ASM",
-        "RC4_ASM",
-        "X25519_ASM",
-        "OPENSSL_USE_NODELETE",
         "VPAES_ASM",
         "ZLIB",
     ]
@@ -44,14 +30,39 @@ config("private_config") {
         "crypto/ec/curve448/arch_32",
         "crypto/modes",
     ]
+
+    # ya.make: the x86_64 defines, and the darwin-arm64 ones
+    if (host_cpu == "x64") {
+        asmflags = [
+            "-mavx512bw",
+            "-mavx512ifma",
+            "-mavx512vl",
+        ]
+        defines += [
+            "GHASH_ASM",
+            "MD5_ASM",
+            "OPENSSL_BN_ASM_GF2m",
+            "OPENSSL_BN_ASM_MONT5",
+            "OPENSSL_IA32_SSE2",
+            "PADLOCK_ASM",
+            "RC4_ASM",
+            "X25519_ASM",
+        ]
+    } else {
+        # arm_arch.h of the arm asm
+        include_dirs += [ "crypto" ]
+    }
+    if (host_os == "linux") {
+        defines += [ "OPENSSL_USE_NODELETE" ]
+    } else {
+        defines += [ "OPENSSL_PIC" ]
+    }
 }
 
 contrib_library("openssl") {
     deps = [ "//contrib/libs/zlib" ]
 
     sources = [
-        "asm/linux/engines/e_padlock-x86_64.s",
-        "engines/e_afalg.c",
         "engines/e_capi.c",
         "engines/e_padlock.c",
         "ssl/bio_ssl.c",
@@ -727,36 +738,6 @@ contrib_library("openssl") {
         "crypto/camellia/cmll_misc.c",
         "crypto/des/des_enc.c",
         "crypto/des/fcrypt_b.c",
-        "crypto/bn/rsaz_exp.c",
-        "crypto/bn/asm/x86_64-gcc.c",
-        "asm/linux/crypto/aes/aesni-mb-x86_64.s",
-        "asm/linux/crypto/aes/aesni-sha1-x86_64.s",
-        "asm/linux/crypto/aes/aesni-sha256-x86_64.s",
-        "asm/linux/crypto/aes/aesni-x86_64.s",
-        "asm/linux/crypto/aes/vpaes-x86_64.s",
-        "asm/linux/crypto/bn/rsaz-avx2.s",
-        "asm/linux/crypto/bn/rsaz-x86_64.s",
-        "asm/linux/crypto/bn/x86_64-gf2m.s",
-        "asm/linux/crypto/bn/x86_64-mont.s",
-        "asm/linux/crypto/bn/x86_64-mont5.s",
-        "asm/linux/crypto/camellia/cmll-x86_64.s",
-        "asm/linux/crypto/chacha/chacha-x86_64.s",
-        "asm/linux/crypto/ec/ecp_nistz256-x86_64.s",
-        "asm/linux/crypto/ec/x25519-x86_64.s",
-        "asm/linux/crypto/md5/md5-x86_64.s",
-        "asm/linux/crypto/modes/aesni-gcm-x86_64.s",
-        "asm/linux/crypto/modes/ghash-x86_64.s",
-        "asm/linux/crypto/poly1305/poly1305-x86_64.s",
-        "asm/linux/crypto/rc4/rc4-md5-x86_64.s",
-        "asm/linux/crypto/rc4/rc4-x86_64.s",
-        "asm/linux/crypto/sha/keccak1600-x86_64.s",
-        "asm/linux/crypto/sha/sha1-mb-x86_64.s",
-        "asm/linux/crypto/sha/sha1-x86_64.s",
-        "asm/linux/crypto/sha/sha256-mb-x86_64.s",
-        "asm/linux/crypto/sha/sha256-x86_64.s",
-        "asm/linux/crypto/sha/sha512-x86_64.s",
-        "asm/linux/crypto/whrlpool/wp-x86_64.s",
-        "asm/linux/crypto/x86_64cpuid.s",
     ]
 
     public_configs = [ ":public_config" ]
@@ -764,4 +745,69 @@ contrib_library("openssl") {
         ":public_config",
         ":private_config",
     ]
+
+    # ya.make: IF (OS_LINUX AND ...) engines/e_afalg.c
+    if (host_os == "linux") {
+        sources += [ "engines/e_afalg.c" ]
+    }
+
+    # ya.make: the x86_64 asm (asm/linux) ... the darwin-arm64 asm and C fallbacks
+    if (host_cpu == "x64") {
+        sources += [
+            "asm/linux/engines/e_padlock-x86_64.s",
+            "crypto/bn/rsaz_exp.c",
+            "crypto/bn/asm/x86_64-gcc.c",
+            "asm/linux/crypto/aes/aesni-mb-x86_64.s",
+            "asm/linux/crypto/aes/aesni-sha1-x86_64.s",
+            "asm/linux/crypto/aes/aesni-sha256-x86_64.s",
+            "asm/linux/crypto/aes/aesni-x86_64.s",
+            "asm/linux/crypto/aes/vpaes-x86_64.s",
+            "asm/linux/crypto/bn/rsaz-avx2.s",
+            "asm/linux/crypto/bn/rsaz-x86_64.s",
+            "asm/linux/crypto/bn/x86_64-gf2m.s",
+            "asm/linux/crypto/bn/x86_64-mont.s",
+            "asm/linux/crypto/bn/x86_64-mont5.s",
+            "asm/linux/crypto/camellia/cmll-x86_64.s",
+            "asm/linux/crypto/chacha/chacha-x86_64.s",
+            "asm/linux/crypto/ec/ecp_nistz256-x86_64.s",
+            "asm/linux/crypto/ec/x25519-x86_64.s",
+            "asm/linux/crypto/md5/md5-x86_64.s",
+            "asm/linux/crypto/modes/aesni-gcm-x86_64.s",
+            "asm/linux/crypto/modes/ghash-x86_64.s",
+            "asm/linux/crypto/poly1305/poly1305-x86_64.s",
+            "asm/linux/crypto/rc4/rc4-md5-x86_64.s",
+            "asm/linux/crypto/rc4/rc4-x86_64.s",
+            "asm/linux/crypto/sha/keccak1600-x86_64.s",
+            "asm/linux/crypto/sha/sha1-mb-x86_64.s",
+            "asm/linux/crypto/sha/sha1-x86_64.s",
+            "asm/linux/crypto/sha/sha256-mb-x86_64.s",
+            "asm/linux/crypto/sha/sha256-x86_64.s",
+            "asm/linux/crypto/sha/sha512-x86_64.s",
+            "asm/linux/crypto/whrlpool/wp-x86_64.s",
+            "asm/linux/crypto/x86_64cpuid.s",
+        ]
+    } else {
+        sources += [
+            "asm/darwin-arm64/crypto/aes/aesv8-armx.S",
+            "asm/darwin-arm64/crypto/aes/vpaes-armv8.S",
+            "asm/darwin-arm64/crypto/arm64cpuid.S",
+            "asm/darwin-arm64/crypto/bn/armv8-mont.S",
+            "asm/darwin-arm64/crypto/chacha/chacha-armv8.S",
+            "asm/darwin-arm64/crypto/ec/ecp_nistz256-armv8.S",
+            "asm/darwin-arm64/crypto/modes/ghashv8-armx.S",
+            "asm/darwin-arm64/crypto/poly1305/poly1305-armv8.S",
+            "asm/darwin-arm64/crypto/sha/keccak1600-armv8.S",
+            "asm/darwin-arm64/crypto/sha/sha1-armv8.S",
+            "asm/darwin-arm64/crypto/sha/sha256-armv8.S",
+            "asm/darwin-arm64/crypto/sha/sha512-armv8.S",
+            "crypto/armcap.c",
+            "crypto/bn/bn_asm.c",
+            "crypto/camellia/camellia.c",
+            "crypto/camellia/cmll_cbc.c",
+            "crypto/dso/dso_dlfcn.c",
+            "crypto/rc4/rc4_enc.c",
+            "crypto/rc4/rc4_skey.c",
+            "crypto/whrlpool/wp_block.c",
+        ]
+    }
 }

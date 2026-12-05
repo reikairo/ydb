@@ -1,9 +1,11 @@
 config("_self_private_config") {
-  cflags = [
-    "-mpclmul",
-    "-Wno-missing-template-arg-list-after-template-kw",
-  ]
+  cflags = [ "-Wno-missing-template-arg-list-after-template-kw" ]
   libs = [ "util" ]
+
+  # ya.make: IF (ARCH_X86_64) CFLAGS(-mpclmul)
+  if (host_cpu == "x64") {
+    cflags += [ "-mpclmul" ]
+  }
 }
 
 library("_self") {
@@ -291,7 +293,6 @@ library("_self") {
     "threading/spin_wait_slow_path_logger.cpp",
     "threading/thread.cpp",
     "tracing/allocation_tags.cpp",
-    "tracing/allocation_tags_hooks.cpp",
     "tracing/public.cpp",
     "tracing/trace_context.cpp",
     "utilex/random.cpp",
@@ -367,6 +368,11 @@ library("_self") {
   ]
 
   configs = [ ":_self_private_config" ]
+
+  # ya.make: IF (OS_LINUX) GLOBAL tracing/allocation_tags_hooks.cpp
+  if (host_os == "linux") {
+    sources += [ "tracing/allocation_tags_hooks.cpp" ]
+  }
 }
 
 group("core") {

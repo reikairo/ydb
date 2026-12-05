@@ -27,7 +27,6 @@ contrib_library("libevent") {
         "bufferevent_ratelim.c",
         "bufferevent_sock.c",
         "bufferevent.c",
-        "epoll.c",
         "evdns.c",
         "event_tagging.c",
         "event.c",
@@ -48,4 +47,11 @@ contrib_library("libevent") {
 
     public_configs = [ ":public_config" ]
     configs = [ ":private_config" ]
+
+    # event_core/ya.make: IF (OS_LINUX) epoll.c; IF (OS_FREEBSD OR OS_DARWIN) kqueue.c
+    if (host_os == "linux") {
+        sources += [ "epoll.c" ]
+    } else {
+        sources += [ "kqueue.c" ]
+    }
 }

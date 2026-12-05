@@ -2,26 +2,52 @@ import("//build/gn/yasm.gni")
 
 template("rodata_source_set") {
     _gen_target_rodata = "${target_name}_gen_rodata"
-    _output = "{{source_gen_dir}}/{{source_name_part}}.asm"
 
-    action_foreach(_gen_target_rodata) {
-        script = "//build/scripts/rodata2asm.py"
-        sources = invoker.sources
-        outputs = [ "$_output" ]
+    if (host_cpu == "x64") {
+        _output = "{{source_gen_dir}}/{{source_name_part}}.asm"
 
-        args = [
-            "--elf",
-            "{{source_name_part}}",
-            "{{source}}",
-            "$_output",
-        ]
-    }
+        action_foreach(_gen_target_rodata) {
+            script = "//build/scripts/rodata2asm.py"
+            sources = invoker.sources
+            outputs = [ "$_output" ]
 
-    yasm_source_set(target_name) {
-        forward_variables_from(invoker, "*", [ "sources" ])
+            args = [
+                "--elf",
+                "{{source_name_part}}",
+                "{{source}}",
+                "$_output",
+            ]
+        }
 
-        deps = [ ":$_gen_target_rodata" ]
+        yasm_source_set(target_name) {
+            forward_variables_from(invoker, "*", [ "sources" ])
 
-        sources = get_target_outputs(":$_gen_target_rodata")
+            deps = [ ":$_gen_target_rodata" ]
+
+            sources = get_target_outputs(":$_gen_target_rodata")
+        }
+    } else {
+        # yasm emits x86 objects only: elsewhere ya embeds the data as C++
+        _output = "{{source_gen_dir}}/{{source_name_part}}.rodata.cpp"
+
+        action_foreach(_gen_target_rodata) {
+            script = "//build/scripts/rodata2cpp.py"
+            sources = invoker.sources
+            outputs = [ "$_output" ]
+
+            args = [
+                "{{source_name_part}}",
+                "{{source}}",
+                "$_output",
+            ]
+        }
+
+        source_set(target_name) {
+            forward_variables_from(invoker, "*", [ "sources" ])
+
+            deps += [ ":$_gen_target_rodata" ]
+
+            sources = get_target_outputs(":$_gen_target_rodata")
+        }
     }
 }

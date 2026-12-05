@@ -72,10 +72,6 @@ shared_library("libcxx") {
         "src/variant.cpp",
         "src/vector.cpp",
         "src/verbose_abort.cpp",
-        "src/experimental/chrono_exception.cpp",
-        "src/experimental/time_zone.cpp",
-        "src/experimental/tzdb.cpp",
-        "src/experimental/tzdb_list.cpp",
     ]
 
     public_configs = [ ":public_config" ]
@@ -84,4 +80,14 @@ shared_library("libcxx") {
         ":public_config",
         "//build/gn/config:no_warnings",
     ]
+
+    # ya.make: IF (OS_LINUX)
+    if (host_os == "linux") {
+        sources += [
+            "src/experimental/chrono_exception.cpp",
+            "src/experimental/time_zone.cpp",
+            "src/experimental/tzdb.cpp",
+            "src/experimental/tzdb_list.cpp",
+        ]
+    }
 }

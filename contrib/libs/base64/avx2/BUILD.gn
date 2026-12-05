@@ -1,8 +1,10 @@
 config("private_config") {
-    cflags_c = [
-        "-mavx2",
-        "-std=c11",
-    ]
+    cflags_c = [ "-std=c11" ]
+
+    # ya builds the codec without -mavx2 on arm64, where it is empty
+    if (host_cpu == "x64") {
+        cflags_c += [ "-mavx2" ]
+    }
 }
 
 contrib_library("avx2") {

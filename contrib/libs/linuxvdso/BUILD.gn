@@ -7,10 +7,18 @@ config("private_config") {
 
 contrib_library("linuxvdso") {
     sources = [
-        "interface.cpp",
-        "original/elf_mem_image.cc",
-        "original/vdso_support.cc",
     ]
 
     configs = [ ":private_config" ]
+
+    # ya.make: IF (OS_LINUX) ... ELSE()
+    if (host_os == "linux") {
+        sources += [
+            "interface.cpp",
+            "original/elf_mem_image.cc",
+            "original/vdso_support.cc",
+        ]
+    } else {
+        sources += [ "fake.cpp" ]
+    }
 }

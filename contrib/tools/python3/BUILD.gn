@@ -17,10 +17,22 @@ config("private_config") {
         "VERSION=\"3.13\"",
         "VPATH=\"\"",
         "PLATLIBDIR=\"lib\"",
-        "PLATFORM=\"linux\"",
-        "MULTIARCH=\"x86_64-linux-gnu\"",
-        "SOABI=\"cpython-313-x86_64-linux-gnu\"",
     ]
+
+    # ya.make: the platform triple of the interpreter
+    if (host_os == "mac") {
+        defines += [
+            "PLATFORM=\"darwin\"",
+            "MULTIARCH=\"darwin\"",
+            "SOABI=\"cpython-313-darwin\"",
+        ]
+    } else {
+        defines += [
+            "PLATFORM=\"linux\"",
+            "MULTIARCH=\"x86_64-linux-gnu\"",
+            "SOABI=\"cpython-313-x86_64-linux-gnu\"",
+        ]
+    }
     include_dirs = [
         ".",
         "Include/internal",
@@ -277,7 +289,6 @@ system_library("python3_core") {
         "Parser/tokenizer/utf8_tokenizer.c",
         "Python/_warnings.c",
         "Python/asdl.c",
-        "Python/asm_trampoline.S",
         "Python/assemble.c",
         "Python/ast_opt.c",
         "Python/ast_unparse.c",
@@ -362,6 +373,13 @@ system_library("python3_core") {
 
     public_configs = [ ":public_config" ]
     configs = [ ":private_config" ]
+
+    # ya.make: IF (OS_DARWIN) ... ELSEIF (OS_LINUX)
+    if (host_os == "linux") {
+        sources += [ "Python/asm_trampoline.S" ]
+    } else {
+        sources += [ "Modules/_scproxy.c" ]
+    }
 }
 
 # --- Freeze the entire stdlib and embed it into :python3 ---------------------

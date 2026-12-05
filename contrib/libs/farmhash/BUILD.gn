@@ -26,7 +26,10 @@ contrib_library("farmhash") {
 }
 
 config("aes_config") {
-    cflags = [ "-maes" ]
+    # arch/sse42_aesni/ya.make: not on ARM
+    if (host_cpu == "x64") {
+        cflags = [ "-maes" ]
+    }
 }
 
 source_set("sse42_aesni") {

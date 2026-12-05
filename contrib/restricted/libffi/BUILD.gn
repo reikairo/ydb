@@ -1,6 +1,13 @@
+# ya.make: the configs/<target triple> of the platform
+if (host_os == "mac" && host_cpu == "arm64") {
+    _ffi_config = "configs/aarch64-apple-macos"
+} else {
+    _ffi_config = "configs/x86_64-unknown-linux-gnu"
+}
+
 config("public_config") {
     defines = [ "FFI_STATIC_BUILD" ]
-    include_dirs = [ "configs/x86_64-unknown-linux-gnu/include" ]
+    include_dirs = [ "$_ffi_config/include" ]
 }
 
 config("private_config") {
@@ -13,7 +20,7 @@ config("private_config") {
         ".",
         "include",
         "src",
-        "configs/x86_64-unknown-linux-gnu",
+        _ffi_config,
     ]
 }
 
@@ -29,12 +36,23 @@ system_library("libffi") {
         "src/raw_api.c",
         "src/tramp.c",
         "src/types.c",
-        "src/x86/ffi64.c",
-        "src/x86/ffiw64.c",
-        "src/x86/unix64.S",
-        "src/x86/win64.S",
     ]
 
     public_configs = [ ":public_config" ]
     configs = [ ":private_config" ]
+
+    # ya.make: IF (ARCH_ARM64) ... ELSEIF (ARCH_X86_64)
+    if (host_cpu == "x64") {
+        sources += [
+            "src/x86/ffi64.c",
+            "src/x86/ffiw64.c",
+            "src/x86/unix64.S",
+            "src/x86/win64.S",
+        ]
+    } else {
+        sources += [
+            "src/aarch64/ffi.c",
+            "src/aarch64/sysv.S",
+        ]
+    }
 }

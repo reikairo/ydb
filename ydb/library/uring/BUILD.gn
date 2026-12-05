@@ -1,3 +1,7 @@
 group("uring") {
-  public_deps = [ "//contrib/libs/liburing" ]
+  # ya.make: IF (OS_LINUX) PEERDIR(contrib/libs/liburing)
+  public_deps = []
+  if (host_os == "linux") {
+    public_deps += [ "//contrib/libs/liburing" ]
+  }
 }

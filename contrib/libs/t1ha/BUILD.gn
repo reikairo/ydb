@@ -1,5 +1,8 @@
 config("private_config") {
-    cflags = [ "-maes" ]
+    # ya.make: IF (ARCH_X86_64)
+    if (host_cpu == "x64") {
+        cflags = [ "-maes" ]
+    }
 }
 
 static_library("t1ha") {

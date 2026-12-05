@@ -1,5 +1,11 @@
 contrib_library("nayuki_md5") {
     sources = [
-        "md5-fast-x8664.S",
     ]
+
+    # ya.make: IF (OS_LINUX AND ARCH_X86_64) ... ELSE()
+    if (host_os == "linux" && host_cpu == "x64") {
+        sources += [ "md5-fast-x8664.S" ]
+    } else {
+        sources += [ "md5.c" ]
+    }
 }

@@ -33,10 +33,6 @@ library("load_test") {
     "//ydb/core/mind/hive",
     "//ydb/core/mon",
     # "//ydb/core/nbs/cloud/blockstore/libs/common",  # peerdir only
-    "//ydb/core/nbs/cloud/blockstore/libs/common/block_range",
-    "//ydb/core/nbs/cloud/blockstore/libs/service",
-    "//ydb/core/nbs/cloud/blockstore/libs/storage/api",
-    "//ydb/core/nbs/cloud/blockstore/tools/testing/loadtest/lib",
     # "//ydb/core/nbs/cloud/storage/core/libs/common",
     # "//ydb/core/nbs/cloud/storage/core/libs/diagnostics",
     # "//ydb/core/nbs/cloud/storage/core/protos",  # peerdir only
@@ -62,7 +58,6 @@ library("load_test") {
     "aggregated_result.cpp",
     "archive.cpp",
     "config_examples.cpp",
-    "nbs2_load_actor.cpp",
     "nbs_dbg_like_alloc_helper.cpp",
     "nbs_dbg_like_load.cpp",
     "nbs_dbg_like_load_service.cpp",
@@ -71,4 +66,18 @@ library("load_test") {
   ]
 
   serialize_enum_headers = [ "nbs_dbg_like_load_defs.h" ]
+
+  # load_test/nbs/ya.make: IF (OS_LINUX) nbs2_load_actor.cpp and the nbs libraries
+  if (host_os == "linux") {
+    deps += [
+      "//ydb/core/nbs/cloud/blockstore/libs/common/block_range",
+      "//ydb/core/nbs/cloud/blockstore/libs/service",
+      "//ydb/core/nbs/cloud/blockstore/libs/storage/api",
+      "//ydb/core/nbs/cloud/blockstore/tools/testing/loadtest/lib",
+    ]
+  }
+
+  if (host_os == "linux") {
+    sources += [ "nbs2_load_actor.cpp" ]
+  }
 }

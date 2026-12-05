@@ -93,6 +93,11 @@ template("linked_executable") {
     if (_name == "allocator" && current_toolchain != default_toolchain) {
       _choice = "system"
     }
+
+    # tcmalloc builds on Linux only; ya links the system malloc on macOS
+    if (_name == "allocator" && _choice == "tcmalloc" && host_os != "linux") {
+      _choice = "system"
+    }
     foreach(_override, link_slot_overrides) {
       _ov = []
       _ov = string_split(_override, "|")

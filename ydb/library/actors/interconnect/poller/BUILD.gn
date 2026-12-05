@@ -19,7 +19,11 @@ library("poller") {
     "poller_actor.cpp",
     "poller_tcp.cpp",
     "poller_tcp_unit.cpp",
-    "poller_tcp_unit_epoll.cpp",
     "poller_tcp_unit_select.cpp",
   ]
+
+  # ya.make: IF (OS_LINUX)
+  if (host_os == "linux") {
+    sources += [ "poller_tcp_unit_epoll.cpp" ]
+  }
 }

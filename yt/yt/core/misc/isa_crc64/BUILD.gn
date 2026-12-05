@@ -6,7 +6,10 @@ yasm_source_set("asm") {
 }
 
 library("isa_crc64") {
-    deps = [ ":asm" ]
+    # ya.make: IF (ARCH_X86_64)
+    if (host_cpu == "x64") {
+        deps = [ ":asm" ]
+    }
 
     sources = [
         "checksum.cpp",

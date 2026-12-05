@@ -8,7 +8,6 @@ contrib_library("backtrace") {
         "atomic.c",
         "backtrace.c",
         "dwarf.c",
-        "elf.c",
         "fileline.c",
         "mmap.c",
         "mmapio.c",
@@ -20,4 +19,11 @@ contrib_library("backtrace") {
     ]
 
     configs = [ ":private_config" ]
+
+    # ya.make: IF (OS_DARWIN) macho.c ELSEIF (OS_LINUX ...) elf.c
+    if (host_os == "mac") {
+        sources += [ "macho.c" ]
+    } else {
+        sources += [ "elf.c" ]
+    }
 }

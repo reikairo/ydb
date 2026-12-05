@@ -3,20 +3,25 @@ config("public_config") {
 }
 
 config("private_config") {
-    cflags = [
-        "-mrtm",
-        "-mwaitpkg",
-    ]
-
     defines = [
         "USE_PTHREAD",
         "__TBB_BUILD",
         "__TBB_GNU_ASM_VERSION=2041",
         "__TBB_SKIP_DEPENDENCY_SIGNATURE_VERIFICATION=1",
         "__TBB_DYNAMIC_LOAD_ENABLED=0",
-        "__TBB_USE_ITT_NOTIFY",
-        "DO_ITT_NOTIFY",
     ]
+
+    # x86 only; ya.make: IF (NOT ARCH_ARM64) for the itt defines
+    if (host_cpu == "x64") {
+        cflags = [
+            "-mrtm",
+            "-mwaitpkg",
+        ]
+        defines += [
+            "__TBB_USE_ITT_NOTIFY",
+            "DO_ITT_NOTIFY",
+        ]
+    }
 }
 
 contrib_library("tbb") {
@@ -30,7 +35,6 @@ contrib_library("tbb") {
         "src/tbb/exception.cpp",
         "src/tbb/global_control.cpp",
         "src/tbb/governor.cpp",
-        "src/tbb/itt_notify.cpp",
         "src/tbb/main.cpp",
         "src/tbb/market.cpp",
         "src/tbb/misc_ex.cpp",
@@ -58,4 +62,9 @@ contrib_library("tbb") {
 
     public_configs = [ ":public_config" ]
     configs = [ ":private_config" ]
+
+    # ya.make: IF (NOT ARCH_ARM64)
+    if (host_cpu != "arm64") {
+        sources += [ "src/tbb/itt_notify.cpp" ]
+    }
 }

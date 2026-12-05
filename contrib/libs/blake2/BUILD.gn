@@ -72,12 +72,7 @@ source_set("xop") {
 }
 contrib_library("blake2") {
     deps = [
-        ":avx",
         ":ref",
-        ":sse2",
-        ":sse41",
-        ":ssse3",
-        ":xop",
     ]
 
     sources =[
@@ -88,4 +83,15 @@ contrib_library("blake2") {
 
     public_configs = [ ":public_config" ]
     configs = [ ":private_config" ]
+
+    # ya.make: IF (ARCH_X86_64 OR ARCH_I686)
+    if (host_cpu == "x64") {
+        deps += [
+            ":avx",
+            ":sse2",
+            ":sse41",
+            ":ssse3",
+            ":xop",
+        ]
+    }
 }

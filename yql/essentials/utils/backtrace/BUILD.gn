@@ -9,9 +9,17 @@ library("backtrace") {
   sources = [
     "backtrace.cpp",
     "backtrace_lib.cpp",
-    "backtrace_linux.cpp",
     "symbolize.cpp",
     "symbolizer.cpp",
-    "symbolizer_linux.cpp",
   ]
+
+  # ya.make: IF (OS_LINUX AND ARCH_X86_64) ... ELSE()
+  if (host_os == "linux" && host_cpu == "x64") {
+    sources += [
+      "backtrace_linux.cpp",
+      "symbolizer_linux.cpp",
+    ]
+  } else {
+    sources += [ "backtrace_dummy.cpp" ]
+  }
 }

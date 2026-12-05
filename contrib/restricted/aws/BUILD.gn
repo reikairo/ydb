@@ -34,12 +34,20 @@ config("private_config") {
 
 config("common_private_config") {
     defines = [
-        "AWS_AFFINITY_METHOD=AWS_AFFINITY_METHOD_PTHREAD_ATTR",
         "AWS_PTHREAD_GETNAME_TAKES_3ARGS",
         "AWS_PTHREAD_SETNAME_TAKES_2ARGS",
-        "USE_SIMD_ENCODING",
     ]
     include_dirs = [ "aws-c-common/source/external/libcbor" ]
+
+    # aws-c-common/ya.make: no thread affinity on darwin, simd encoding x86 only
+    if (host_os == "linux") {
+        defines += [ "AWS_AFFINITY_METHOD=AWS_AFFINITY_METHOD_PTHREAD_ATTR" ]
+    } else {
+        defines += [ "AWS_AFFINITY_METHOD=AWS_AFFINITY_METHOD_NONE" ]
+    }
+    if (host_cpu == "x64") {
+        defines += [ "USE_SIMD_ENCODING" ]
+    }
 }
 
 config("io_private_config") {
@@ -59,24 +67,34 @@ config("s2n_private_config") {
         "S2N_CLOEXEC_SUPPORTED",
         "S2N_CLOEXEC_XOPEN_SUPPORTED",
         "S2N_CLONE_SUPPORTED",
-        "S2N_CPUID_AVAILABLE",
         "S2N_DIAGNOSTICS_POP_SUPPORTED",
         "S2N_DIAGNOSTICS_PUSH_SUPPORTED",
         "S2N_EXECINFO_AVAILABLE",
         "S2N_FALL_THROUGH_SUPPORTED",
-        "S2N_FEATURES_AVAILABLE",
-        "S2N_KTLS_SUPPORTED",
         "S2N_KYBER512R3_AVX2_BMI2_SUPPORTED",
-        "S2N_KYBER512R3_AVX2_BMI2",
         "S2N_KYBER512R3_M256_INTRINSICS_SUPPORTED",
         "S2N_LIBCRYPTO_SUPPORTS_EVP_MD_CTX_SET_PKEY_CTX",
         "S2N_LIBCRYPTO_SUPPORTS_EVP_MD5_SHA1_HASH",
         "S2N_LIBCRYPTO_SUPPORTS_EVP_RC4",
         "S2N_LIBCRYPTO_SUPPORTS_FLAG_NO_CHECK_TIME",
-        "S2N_LINUX_SENDFILE",
         "S2N_MADVISE_SUPPORTED",
         "S2N_STACKTRACE",
     ]
+
+    # s2n/ya.make: Linux and x86_64 only features
+    if (host_os == "linux") {
+        defines += [
+            "S2N_FEATURES_AVAILABLE",
+            "S2N_KTLS_SUPPORTED",
+            "S2N_LINUX_SENDFILE",
+        ]
+    }
+    if (host_cpu == "x64") {
+        defines += [
+            "S2N_CPUID_AVAILABLE",
+            "S2N_KYBER512R3_AVX2_BMI2",
+        ]
+    }
 }
 
 contrib_library("auth") {
@@ -144,16 +162,33 @@ contrib_library("cal") {
         "aws-c-cal/source/hmac.c",
         "aws-c-cal/source/rsa.c",
         "aws-c-cal/source/symmetric_cipher.c",
-        "aws-c-cal/source/unix/openssl_aes.c",
-        "aws-c-cal/source/unix/openssl_platform_init.c",
-        "aws-c-cal/source/unix/openssl_rsa.c",
-        "aws-c-cal/source/unix/opensslcrypto_ecc.c",
-        "aws-c-cal/source/unix/opensslcrypto_hash.c",
-        "aws-c-cal/source/unix/opensslcrypto_hmac.c",
     ]
 
     public_configs = [ ":public_config" ]
     configs = [ ":private_config" ]
+
+    # aws-c-cal/ya.make: CommonCrypto and Security.framework on darwin, openssl elsewhere
+    if (host_os == "mac") {
+        sources += [
+            "aws-c-cal/source/darwin/commoncrypto_aes.c",
+            "aws-c-cal/source/darwin/commoncrypto_hmac.c",
+            "aws-c-cal/source/darwin/commoncrypto_md5.c",
+            "aws-c-cal/source/darwin/commoncrypto_platform_init.c",
+            "aws-c-cal/source/darwin/commoncrypto_sha1.c",
+            "aws-c-cal/source/darwin/commoncrypto_sha256.c",
+            "aws-c-cal/source/darwin/securityframework_ecc.c",
+            "aws-c-cal/source/darwin/securityframework_rsa.c",
+        ]
+    } else {
+        sources += [
+            "aws-c-cal/source/unix/openssl_aes.c",
+            "aws-c-cal/source/unix/openssl_platform_init.c",
+            "aws-c-cal/source/unix/openssl_rsa.c",
+            "aws-c-cal/source/unix/opensslcrypto_ecc.c",
+            "aws-c-cal/source/unix/opensslcrypto_hash.c",
+            "aws-c-cal/source/unix/opensslcrypto_hmac.c",
+        ]
+    }
 }
 
 avx_source_set("avx_checksums") {
@@ -171,8 +206,6 @@ avx512_source_set("avx512_checksums") {
 
 contrib_library("checksums") {
     deps = [
-        ":avx_checksums",
-        ":avx512_checksums",
         ":common",
         "//contrib/libs/xxhash",
     ]
@@ -184,12 +217,25 @@ contrib_library("checksums") {
         "aws-checksums/source/crc32.c",
         "aws-checksums/source/crc64_sw.c",
         "aws-checksums/source/crc64.c",
-        "aws-checksums/source/intel/asm/crc32c_sse42_asm.c",
         "aws-checksums/source/xxhash.c",
     ]
 
     public_configs = [ ":public_config" ]
     configs = [ ":private_config" ]
+
+    # aws-checksums/ya.make: intel or arm crc
+    if (host_cpu == "x64") {
+        sources += [ "aws-checksums/source/intel/asm/crc32c_sse42_asm.c" ]
+    } else {
+        sources += [ "aws-checksums/source/arm/crc32c_arm.c" ]
+    }
+
+    if (host_cpu == "x64") {
+        deps += [
+            ":avx_checksums",
+            ":avx512_checksums",
+        ]
+    }
 }
 
 avx2_source_set("common_avx2") {
@@ -202,14 +248,11 @@ avx2_source_set("common_avx2") {
 
 contrib_library("common") {
     deps = [
-        ":common_avx2",
     ]
 
     sources = [
         "aws-c-common/source/allocator_sba.c",
         "aws-c-common/source/allocator.c",
-        "aws-c-common/source/arch/intel/asm/cpuid.c",
-        "aws-c-common/source/arch/intel/cpuid.c",
         "aws-c-common/source/array_list.c",
         "aws-c-common/source/assert.c",
         "aws-c-common/source/byte_buf.c",
@@ -293,6 +336,20 @@ contrib_library("common") {
         ":common_private_config",
         ":private_config",
     ]
+
+    # aws-c-common/ya.make: intel or arm cpuid
+    if (host_cpu == "x64") {
+        sources += [
+            "aws-c-common/source/arch/intel/asm/cpuid.c",
+            "aws-c-common/source/arch/intel/cpuid.c",
+        ]
+    } else {
+        sources += [ "aws-c-common/source/arch/arm/auxv/cpuid.c" ]
+    }
+
+    if (host_cpu == "x64") {
+        deps += [ ":common_avx2" ]
+    }
 }
 
 contrib_library("compression") {
@@ -440,7 +497,6 @@ contrib_library("io") {
         "aws-c-io/source/future.c",
         "aws-c-io/source/host_resolver.c",
         "aws-c-io/source/io.c",
-        "aws-c-io/source/linux/epoll_event_loop.c",
         "aws-c-io/source/message_pool.c",
         "aws-c-io/source/pem.c",
         "aws-c-io/source/pkcs11_lib.c",
@@ -466,6 +522,13 @@ contrib_library("io") {
         ":io_private_config",
         ":private_config",
     ]
+
+    # aws-c-io/ya.make: epoll on Linux, kqueue on darwin
+    if (host_os == "linux") {
+        sources += [ "aws-c-io/source/linux/epoll_event_loop.c" ]
+    } else {
+        sources += [ "aws-c-io/source/bsd/kqueue_event_loop.c" ]
+    }
 }
 
 contrib_library("mqtt") {
@@ -525,7 +588,6 @@ avx2_source_set("avx2_s2n") {
 
 contrib_library("s2n") {
     deps = [
-        ":avx2_s2n",
         "//contrib/libs/openssl",
     ]
 
@@ -560,19 +622,14 @@ contrib_library("s2n") {
         "s2n/crypto/s2n_stream_cipher_rc4.c",
         "s2n/crypto/s2n_tls13_keys.c",
         "s2n/error/s2n_errno.c",
-        "s2n/pq-crypto/kyber_r3/kyber512r3_basemul_avx2.S",
         "s2n/pq-crypto/kyber_r3/kyber512r3_cbd.c",
         "s2n/pq-crypto/kyber_r3/kyber512r3_fips202.c",
-        "s2n/pq-crypto/kyber_r3/kyber512r3_fq_avx2.S",
         "s2n/pq-crypto/kyber_r3/kyber512r3_indcpa.c",
-        "s2n/pq-crypto/kyber_r3/kyber512r3_invntt_avx2.S",
         "s2n/pq-crypto/kyber_r3/kyber512r3_kem.c",
-        "s2n/pq-crypto/kyber_r3/kyber512r3_ntt_avx2.S",
         "s2n/pq-crypto/kyber_r3/kyber512r3_ntt.c",
         "s2n/pq-crypto/kyber_r3/kyber512r3_poly.c",
         "s2n/pq-crypto/kyber_r3/kyber512r3_polyvec.c",
         "s2n/pq-crypto/kyber_r3/kyber512r3_reduce.c",
-        "s2n/pq-crypto/kyber_r3/kyber512r3_shuffle_avx2.S",
         "s2n/pq-crypto/kyber_r3/kyber512r3_symmetric-shake.c",
         "s2n/pq-crypto/s2n_kyber_evp.c",
         "s2n/pq-crypto/s2n_pq_random.c",
@@ -718,6 +775,21 @@ contrib_library("s2n") {
 
     public_configs = [ ":public_config" ]
     configs = [ ":s2n_private_config" ]
+
+    # s2n/ya.make: the kyber avx2 code is x86_64 only
+    if (host_cpu == "x64") {
+        deps += [ ":avx2_s2n" ]
+    }
+
+    if (host_cpu == "x64") {
+        sources += [
+            "s2n/pq-crypto/kyber_r3/kyber512r3_basemul_avx2.S",
+            "s2n/pq-crypto/kyber_r3/kyber512r3_fq_avx2.S",
+            "s2n/pq-crypto/kyber_r3/kyber512r3_invntt_avx2.S",
+            "s2n/pq-crypto/kyber_r3/kyber512r3_ntt_avx2.S",
+            "s2n/pq-crypto/kyber_r3/kyber512r3_shuffle_avx2.S",
+        ]
+    }
 }
 
 contrib_library("s3") {

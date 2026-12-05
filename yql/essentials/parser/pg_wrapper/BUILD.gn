@@ -20,9 +20,7 @@ config("pg_wrapper_private_config") {
   defines = [
     "USE_SLOW_PG_KERNELS",
     "DLSUFFIX=\".so\"",
-    "HAVE__GET_CPUID=1",
     "MKQL_DISABLE_CODEGEN",
-    "USE_SSE42_CRC32C_WITH_RUNTIME_CHECK=1",
 
     "appendBinaryStringInfo=yql_appendBinaryStringInfo",
     "appendBinaryStringInfoNT=yql_appendBinaryStringInfoNT",
@@ -153,6 +151,14 @@ config("pg_wrapper_private_config") {
     "postgresql/src/include",
     "postgresql/src/port",
   ]
+
+  # ya.make: IF (ARCH_X86_64)
+  if (host_cpu == "x64") {
+    defines += [
+      "HAVE__GET_CPUID=1",
+      "USE_SSE42_CRC32C_WITH_RUNTIME_CHECK=1",
+    ]
+  }
 }
 
 config("pg_wrapper_public_config") {
@@ -1023,8 +1029,6 @@ library("pg_wrapper") {
     "postgresql/src/port/path.c",
     "postgresql/src/port/pg_bitutils.c",
     "postgresql/src/port/pg_crc32c_sb8.c",
-    "postgresql/src/port/pg_crc32c_sse42.c",
-    "postgresql/src/port/pg_crc32c_sse42_choose.c",
     "postgresql/src/port/pg_strong_random.c",
     "postgresql/src/port/pgcheckdir.c",
     "postgresql/src/port/pgmkdirp.c",
@@ -1037,8 +1041,6 @@ library("pg_wrapper") {
     "postgresql/src/port/quotes.c",
     "postgresql/src/port/snprintf.c",
     "postgresql/src/port/strerror.c",
-    "postgresql/src/port/strlcat.c",
-    "postgresql/src/port/strlcpy.c",
     "postgresql/src/port/tar.c",
     "postgresql/src/port/thread.c",
     "postgresql/src/port/timingsafe_bcmp.c",
@@ -1060,4 +1062,20 @@ library("pg_wrapper") {
   configs = [ ":pg_wrapper_private_config" ]
 
   public_configs = [ ":pg_wrapper_public_config" ]
+
+  # ya.make: IF (ARCH_X86_64)
+  if (host_cpu == "x64") {
+    sources += [
+      "postgresql/src/port/pg_crc32c_sse42.c",
+      "postgresql/src/port/pg_crc32c_sse42_choose.c",
+    ]
+  }
+
+  # ya.make: IF (OS_LINUX); libc has them elsewhere
+  if (host_os == "linux") {
+    sources += [
+      "postgresql/src/port/strlcat.c",
+      "postgresql/src/port/strlcpy.c",
+    ]
+  }
 }
