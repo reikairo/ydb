@@ -1,3 +1,8 @@
+config("common_private_config") {
+  # ydb/core/util/btree_cow.h through the headers of schemeshard, not a dep
+  cflags = [ "-Wno-deprecated-anon-enum-enum-conversion" ]
+}
+
 library("common") {
   public_deps = [
     # "//ydb/core/tx/schemeshard",
@@ -9,6 +14,8 @@ library("common") {
     # "//ydb/library/aclib",  # peerdir only
     "//ydb/library/ydb_issue",  # peerdir only
   ]
+
+  configs = [ ":common_private_config" ]
 
   sources = [ "common.cpp" ]
 }

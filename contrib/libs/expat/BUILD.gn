@@ -16,7 +16,6 @@ contrib_library("expat") {
     sources = [
         "lib/random_dev_urandom.c",
         "lib/random_getentropy.c",
-        "lib/random_getrandom.c",
         "lib/xmlparse.c",
         "lib/xmlrole.c",
         "lib/xmltok.c",
@@ -31,5 +30,11 @@ contrib_library("expat") {
             "lib/random_arc4random.c",
             "lib/random_arc4random_buf.c",
         ]
+    }
+
+    # getrandom: none in macOS libc. xmlparse.c takes getentropy before it,
+    # ya leaves the object out of the link, whole-archive cannot
+    if (host_os != "mac") {
+        sources += [ "lib/random_getrandom.c" ]
     }
 }
