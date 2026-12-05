@@ -18,6 +18,13 @@ template("yt_codec_codegen_variant") {
 
     if (invoker.codegen) {
       sources = variant_sources
+      if (host_os != "linux") {
+        # yt_codec_bc.cpp is for the bitcode (LLVM_BC above); natively it
+        # only repeats yql_decimal*.cpp, which it includes, and -all_load
+        # makes that a duplicate of //yql/essentials/public/decimal. ya
+        # builds it natively too, but its static link never pulls it in
+        sources -= [ "//yt/yql/providers/yt/codec/codegen/yt_codec_bc.cpp" ]
+      }
       public_deps += [
         "//library/cpp/resource",
         "//yql/essentials/minikql/codegen/llvm16",
