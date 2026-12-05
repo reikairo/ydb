@@ -11,6 +11,10 @@ config("private_config") {
         "src/lib",
         "src/lib/include",
     ]
+    if (host_os != "linux") {
+        # ya builds contrib with -Wno-everything; other platforms' code paths warn
+        cflags = [ "-Wno-everything" ]
+    }
 }
 
 library("c-ares") {

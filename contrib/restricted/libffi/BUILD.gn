@@ -15,6 +15,10 @@ config("private_config") {
         "-Wno-deprecated-declarations",
         "-Wno-implicit-function-declaration",
     ]
+    if (host_os != "linux") {
+        # ya builds contrib with -Wno-everything; other platforms' code paths warn
+        cflags += [ "-Wno-everything" ]
+    }
     defines = [ "HAVE_CONFIG_H" ]
     include_dirs = [
         ".",
