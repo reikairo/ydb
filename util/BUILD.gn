@@ -201,7 +201,6 @@ contrib_library("util") {
     "system/compiler.cpp",
     "system/condvar.cpp",
     "system/context.cpp",
-    "system/context_x86.S",
     "system/cpu_id.cpp",
     "system/daemon.cpp",
     "system/datetime.cpp",
@@ -231,7 +230,6 @@ contrib_library("util") {
     "system/mem_info.cpp",
     "system/mincore.cpp",
     "system/mktemp.cpp",
-    "system/mktemp_system.cpp",
     "system/mlock.cpp",
     "system/mutex.cpp",
     "system/nice.cpp",
@@ -259,7 +257,6 @@ contrib_library("util") {
     "system/unaligned_mem.cpp",
     "system/user.cpp",
     "system/utime.cpp",
-    "system/valgrind.cpp",
     "system/yassert.cpp",
     "system/yield.cpp",
     "thread/factory.cpp",
@@ -275,4 +272,19 @@ contrib_library("util") {
   configs = [ ":util_private_config" ]
 
   public_configs = [ ":util_public_config" ]
+
+  # ya.make: IF (ARCH_X86_64) ... IF (ARCH_AARCH64 OR ARCH_ARM64)
+  if (host_cpu == "x64") {
+    sources += [ "system/context_x86.S" ]
+  } else {
+    sources += [ "system/context_aarch64.S" ]
+  }
+
+  # ya.make: IF (OS_LINUX); macOS has mkstemp
+  if (host_os == "linux") {
+    sources += [
+      "system/valgrind.cpp",
+      "system/mktemp_system.cpp",
+    ]
+  }
 }

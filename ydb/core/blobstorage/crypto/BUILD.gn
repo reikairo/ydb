@@ -11,10 +11,16 @@ library("crypto") {
 
   sources = [
     "chacha.cpp",
-    "chacha_vec.cpp",
     "crypto.cpp",
     "poly1305.cpp",
-    "poly1305_vec.cpp",
     "secured_block.cpp",
   ]
+
+  # ya.make: IF (NOT OS_WINDOWS AND NOT ARCH_ARM64)
+  if (host_cpu == "x64") {
+    sources += [
+      "chacha_vec.cpp",
+      "poly1305_vec.cpp",
+    ]
+  }
 }

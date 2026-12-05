@@ -1,0 +1,27 @@
+import("//contrib/libs/llvm16/llvm.gni")
+
+config("Disassembler_private_config") {
+    include_dirs = [
+        "//contrib/libs/llvm16/lib/Target/AArch64",
+        "//contrib/libs/llvm16/lib/Target/AArch64/Disassembler",
+    ]
+}
+
+llvm_library("Disassembler") {
+    public_deps = [ "//contrib/libs/llvm16/lib/Target/AArch64:gen" ]
+
+    deps = [
+        "//contrib/libs/llvm16/lib/MC:MC",
+        "//contrib/libs/llvm16/lib/MC:MCDisassembler",
+        "//contrib/libs/llvm16/lib/Target/AArch64/MCTargetDesc",
+        "//contrib/libs/llvm16/lib/Target/AArch64/TargetInfo",
+        "//contrib/libs/llvm16/lib/Target/AArch64/Utils",
+    ]
+
+    configs = [ ":Disassembler_private_config" ]
+
+    sources = [
+        "AArch64Disassembler.cpp",
+        "AArch64ExternalSymbolizer.cpp",
+    ]
+}

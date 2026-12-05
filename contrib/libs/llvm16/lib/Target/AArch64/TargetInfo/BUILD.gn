@@ -1,0 +1,16 @@
+import("//contrib/libs/llvm16/llvm.gni")
+
+config("TargetInfo_private_config") {
+    include_dirs = [
+        "//contrib/libs/llvm16/lib/Target/AArch64",
+        "//contrib/libs/llvm16/lib/Target/AArch64/TargetInfo",
+    ]
+}
+
+llvm_library("TargetInfo") {
+    deps = [ "//contrib/libs/llvm16/lib/MC:MC" ]
+
+    configs = [ ":TargetInfo_private_config" ]
+
+    sources = [ "AArch64TargetInfo.cpp" ]
+}

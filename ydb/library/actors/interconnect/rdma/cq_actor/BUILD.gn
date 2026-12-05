@@ -2,7 +2,6 @@ library("cq_actor") {
   public_deps = [ "//ydb/library/actors/core" ]
 
   deps = [
-    "//contrib/libs/ibdrv",
     # "//contrib/libs/protobuf",  # peerdir only
     # "//library/cpp/monlib/dynamic_counters",
     # "//library/cpp/monlib/metrics",
@@ -14,8 +13,15 @@ library("cq_actor") {
     # "//ydb/library/actors/util",  # peerdir only
   ]
 
-  sources = [
-    "//ydb/library/actors/interconnect/rdma/rdma_cq.cpp",
-    "cq_actor.cpp",
-  ]
+  # ya.make: IF (OS_LINUX) ... ELSE()
+  if (host_os == "linux") {
+    deps += [ "//contrib/libs/ibdrv" ]
+
+    sources = [
+      "//ydb/library/actors/interconnect/rdma/rdma_cq.cpp",
+      "cq_actor.cpp",
+    ]
+  } else {
+    sources = [ "cq_actor_dummy.cpp" ]
+  }
 }

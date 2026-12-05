@@ -14,7 +14,6 @@ linked_executable("ydb") {
 
     link_select = [
         "YqlServicePolicy=exception_policy",
-        "allocator=tcmalloc",
         "minikql_codegen=no_llvm",
         "yql_pg_runtime=pg_dummy",
         "yql_pg_sql_translator=pg_dummy",
@@ -27,4 +26,11 @@ linked_executable("ydb") {
     ]
 
     sources = [ "main.cpp" ]
+
+    # ya builds the CLI with the system malloc on macOS
+    if (host_os == "linux") {
+        link_select += [ "allocator=tcmalloc" ]
+    } else {
+        link_select += [ "allocator=system" ]
+    }
 }

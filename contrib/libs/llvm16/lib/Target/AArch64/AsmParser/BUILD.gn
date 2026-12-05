@@ -1,0 +1,25 @@
+import("//contrib/libs/llvm16/llvm.gni")
+
+config("AsmParser_private_config") {
+    include_dirs = [
+        "//contrib/libs/llvm16/lib/Target/AArch64",
+        "//contrib/libs/llvm16/lib/Target/AArch64/AsmParser",
+    ]
+}
+
+llvm_library("AsmParser") {
+    public_deps = [ "//contrib/libs/llvm16/lib/Target/AArch64:gen" ]
+
+    deps = [
+        "//contrib/libs/llvm16/lib/MC:MC",
+        "//contrib/libs/llvm16/lib/MC:MCParser",
+        "//contrib/libs/llvm16/lib/Target/AArch64/MCTargetDesc",
+        "//contrib/libs/llvm16/lib/Target/AArch64/TargetInfo",
+        "//contrib/libs/llvm16/lib/Target/AArch64/Utils",
+        "//contrib/libs/llvm16/lib/TargetParser:TargetParser",
+    ]
+
+    configs = [ ":AsmParser_private_config" ]
+
+    sources = [ "AArch64AsmParser.cpp" ]
+}

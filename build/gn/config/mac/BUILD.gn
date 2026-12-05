@@ -6,10 +6,20 @@ config("base") {
         "_REENTRANT",
     ]
 
+    cflags = [
+        # char is unsigned on arm64 by default; ya makes it signed everywhere
+        "-fsigned-char",
+        "-mno-outline-atomics",
+        "-fno-common",
+    ]
+
     ldflags = [
         "-Wl,-rpath,@loader_path",
         "-Wl,-headerpad_max_install_names",
     ]
+
+    # ya links every darwin program with -lresolv (util's DNS helpers)
+    libs = [ "resolv" ]
 
     # the frameworks util and contrib libraries call into
     frameworks = [

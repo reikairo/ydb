@@ -85,9 +85,7 @@ library("grpc_services") {
     # "//ydb/core/mon",
     # "//ydb/core/nbs/cloud/blockstore/libs/common",
     # "//ydb/core/nbs/cloud/blockstore/libs/service",  # peerdir only
-    "//ydb/core/nbs/cloud/blockstore/libs/storage/api",
     # "//ydb/core/nbs/cloud/blockstore/libs/storage/core",
-    "//ydb/core/nbs/cloud/blockstore/libs/storage/ss_proxy",  # peerdir only
     # "//ydb/core/nbs/cloud/blockstore/public/api/protos",  # peerdir only
     # "//ydb/core/nbs/cloud/storage/core/libs/common",
     "//ydb/core/nbs/cloud/storage/core/protos",
@@ -224,8 +222,6 @@ library("grpc_services") {
     "rpc_make_directory.cpp",
     "rpc_modify_permissions.cpp",
     "rpc_monitoring.cpp",
-    "rpc_nbs.cpp",
-    "rpc_nbs_io.cpp",
     "rpc_node_registration.cpp",
     "rpc_object_storage.cpp",
     "rpc_ping.cpp",
@@ -245,6 +241,18 @@ library("grpc_services") {
     "rpc_whoami.cpp",
     "table_settings.cpp",
   ]
+
+  # ya.make: IF (OS_LINUX AND YDB_EMBEDDED_NBS_ENABLED)
+  if (host_os == "linux") {
+    deps += [
+      "//ydb/core/nbs/cloud/blockstore/libs/storage/api",
+      "//ydb/core/nbs/cloud/blockstore/libs/storage/ss_proxy",
+    ]
+    sources += [
+      "rpc_nbs.cpp",
+      "rpc_nbs_io.cpp",
+    ]
+  }
 
   link_slot_module_interfaces = [ "topic_rpc" ]
 }

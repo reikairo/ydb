@@ -13,8 +13,6 @@ library("hash_join_utils") {
 
   deps = [
     # "//library/cpp/digest/crc32c",  # peerdir only
-    "//ydb/library/yql/dq/comp_nodes/hash_join_utils/simd/layout/avx2",  # peerdir only
-    "//ydb/library/yql/dq/comp_nodes/hash_join_utils/simd/layout/sse42",  # peerdir only
     # "//yql/essentials/minikql/arrow",
     # "//yql/essentials/public/decimal",
     "//yql/essentials/public/udf/arrow",
@@ -34,4 +32,12 @@ library("hash_join_utils") {
     "spilled_storage.cpp",
     "tuple.cpp",
   ]
+
+  # ya.make: IF (ARCH_X86_64 AND OS_LINUX)
+  if (host_cpu == "x64" && host_os == "linux") {
+    deps += [
+      "//ydb/library/yql/dq/comp_nodes/hash_join_utils/simd/layout/avx2",  # peerdir only
+      "//ydb/library/yql/dq/comp_nodes/hash_join_utils/simd/layout/sse42",  # peerdir only
+    ]
+  }
 }

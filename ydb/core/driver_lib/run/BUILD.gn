@@ -115,13 +115,7 @@ library("_self") {
     "//ydb/core/mind/hive",  # peerdir only
     "//ydb/core/mind:tenant_node_enumeration",
     "//ydb/core/mon_alloc",
-    "//ydb/core/nbs/cloud/blockstore/bootstrap",
-    "//ydb/core/nbs/cloud/blockstore/config/protos",
     # "//ydb/core/nbs/cloud/blockstore/libs/storage/api",
-    "//ydb/core/nbs/cloud/blockstore/libs/storage/dbs_controller",
-    "//ydb/core/nbs/cloud/blockstore/libs/storage/partition_direct_tablet",
-    "//ydb/core/nbs/cloud/blockstore/libs/storage/ss_proxy",
-    "//ydb/core/nbs/cloud/blockstore/libs/storage/volume",
     # "//ydb/core/node_whiteboard",
     "//ydb/core/path_aliasing",
     "//ydb/core/persqueue",
@@ -223,7 +217,6 @@ library("_self") {
     # "//ydb/services/metadata",
     "//ydb/services/metadata/ds_table",
     "//ydb/services/monitoring",
-    "//ydb/services/nbs",
     "//ydb/services/persqueue_cluster_discovery",
     "//ydb/services/persqueue_v1",
     "//ydb/services/rate_limiter",
@@ -260,6 +253,19 @@ library("_self") {
     "run.cpp",
     "service_initializer.cpp",
   ]
+
+  # ya.make: IF (OS_LINUX AND YDB_EMBEDDED_NBS_ENABLED)
+  if (host_os == "linux") {
+    deps += [
+      "//ydb/core/nbs/cloud/blockstore/bootstrap",
+      "//ydb/core/nbs/cloud/blockstore/config/protos",
+      "//ydb/core/nbs/cloud/blockstore/libs/storage/dbs_controller",
+      "//ydb/core/nbs/cloud/blockstore/libs/storage/partition_direct_tablet",
+      "//ydb/core/nbs/cloud/blockstore/libs/storage/ss_proxy",
+      "//ydb/core/nbs/cloud/blockstore/libs/storage/volume",
+      "//ydb/services/nbs",
+    ]
+  }
 }
 
 library("config") {

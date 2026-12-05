@@ -5,7 +5,6 @@ library("device_type") {
 library("pdisk_io") {
   public_deps = [
     ":device_type",
-    "//contrib/libs/liburing",
     "//contrib/libs/lz4",
     # "//library/cpp/containers/stack_vector",
     # "//library/cpp/deprecated/atomic",
@@ -20,7 +19,6 @@ library("pdisk_io") {
 
   deps = [
     ":protos",
-    "//contrib/libs/libaio",
     "//contrib/libs/snappy",
     # "//ydb/core/util",
     "//ydb/library/actors/core",
@@ -28,14 +26,11 @@ library("pdisk_io") {
 
   sources = [
     "aio.cpp",
-    "aio_linux.cpp",
     "aio_map.cpp",
     "buffers.cpp",
     "drivedata.cpp",
-    "file_params_linux.cpp",
     "sector_map.cpp",
     "uring_operation.cpp",
-    "uring_router.cpp",
     "wcache.cpp",
   ]
 
@@ -43,6 +38,22 @@ library("pdisk_io") {
     "aio.h",
     "uring_router.h",
   ]
+
+  # ya.make: IF (OS_LINUX) ... ELSE() ... IF (OS_DARWIN)
+  if (host_os == "linux") {
+    public_deps += [ "//contrib/libs/liburing" ]
+    deps += [ "//contrib/libs/libaio" ]
+    sources += [
+      "aio_linux.cpp",
+      "file_params_linux.cpp",
+      "uring_router.cpp",
+    ]
+  } else {
+    sources += [ "aio_mtp.cpp" ]
+  }
+  if (host_os == "mac") {
+    sources += [ "file_params_darwin.cpp" ]
+  }
 }
 
 protobuf_library("protos") {

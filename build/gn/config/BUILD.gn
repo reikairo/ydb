@@ -183,7 +183,10 @@ config("std_string") {
 }
 
 config("ydb_embedded_nbs") {
-    defines = [ "YDB_EMBEDDED_NBS_ENABLED" ]
+    # ya.make: IF (OS_LINUX AND YDB_EMBEDDED_NBS_ENABLED)
+    if (host_os == "linux") {
+        defines = [ "YDB_EMBEDDED_NBS_ENABLED" ]
+    }
 }
 
 config("no_custom_char_ptr_std_comparator") {

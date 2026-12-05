@@ -1,0 +1,241 @@
+import("//contrib/libs/llvm16/llvm.gni")
+import("//contrib/libs/llvm16/utils/TableGen/gen.gni")
+
+table_gen("GenAArch64GenAsmMatcher") {
+    td = "//contrib/libs/llvm16/lib/Target/AArch64/AArch64.td"
+    flags = [ "-gen-asm-matcher" ]
+    out = "AArch64GenAsmMatcher.inc"
+    includes = [
+        "//contrib/libs/llvm16/lib/Target/AArch64",
+        "//contrib/libs/llvm16/include",
+        "//contrib/libs/llvm16/lib/Target",
+    ]
+}
+
+table_gen("GenAArch64GenCallingConv") {
+    td = "//contrib/libs/llvm16/lib/Target/AArch64/AArch64.td"
+    flags = [ "-gen-callingconv" ]
+    out = "AArch64GenCallingConv.inc"
+    includes = [
+        "//contrib/libs/llvm16/lib/Target/AArch64",
+        "//contrib/libs/llvm16/include",
+        "//contrib/libs/llvm16/lib/Target",
+    ]
+}
+
+table_gen("GenAArch64GenDAGISel") {
+    td = "//contrib/libs/llvm16/lib/Target/AArch64/AArch64.td"
+    flags = [
+        "-gen-dag-isel",
+        "-omit-comments",
+    ]
+    out = "AArch64GenDAGISel.inc"
+    includes = [
+        "//contrib/libs/llvm16/lib/Target/AArch64",
+        "//contrib/libs/llvm16/include",
+        "//contrib/libs/llvm16/lib/Target",
+    ]
+}
+
+table_gen("GenAArch64GenFastISel") {
+    td = "//contrib/libs/llvm16/lib/Target/AArch64/AArch64.td"
+    flags = [ "-gen-fast-isel" ]
+    out = "AArch64GenFastISel.inc"
+    includes = [
+        "//contrib/libs/llvm16/lib/Target/AArch64",
+        "//contrib/libs/llvm16/include",
+        "//contrib/libs/llvm16/lib/Target",
+    ]
+}
+
+table_gen("GenAArch64GenGlobalISel") {
+    td = "//contrib/libs/llvm16/lib/Target/AArch64/AArch64.td"
+    flags = [ "-gen-global-isel" ]
+    out = "AArch64GenGlobalISel.inc"
+    includes = [
+        "//contrib/libs/llvm16/lib/Target/AArch64",
+        "//contrib/libs/llvm16/include",
+        "//contrib/libs/llvm16/lib/Target",
+    ]
+}
+
+table_gen("GenAArch64GenMCPseudoLowering") {
+    td = "//contrib/libs/llvm16/lib/Target/AArch64/AArch64.td"
+    flags = [ "-gen-pseudo-lowering" ]
+    out = "AArch64GenMCPseudoLowering.inc"
+    includes = [
+        "//contrib/libs/llvm16/lib/Target/AArch64",
+        "//contrib/libs/llvm16/include",
+        "//contrib/libs/llvm16/lib/Target",
+    ]
+}
+
+table_gen("GenAArch64GenO0PreLegalizeGICombiner") {
+    td = "//contrib/libs/llvm16/lib/Target/AArch64/AArch64.td"
+    flags = [
+        "-gen-global-isel-combiner",
+        "-combiners=AArch64O0PreLegalizerCombinerHelper",
+    ]
+    out = "AArch64GenO0PreLegalizeGICombiner.inc"
+    includes = [
+        "//contrib/libs/llvm16/lib/Target/AArch64",
+        "//contrib/libs/llvm16/include",
+        "//contrib/libs/llvm16/lib/Target",
+    ]
+}
+
+table_gen("GenAArch64GenPostLegalizeGICombiner") {
+    td = "//contrib/libs/llvm16/lib/Target/AArch64/AArch64.td"
+    flags = [
+        "-gen-global-isel-combiner",
+        "-combiners=AArch64PostLegalizerCombinerHelper",
+    ]
+    out = "AArch64GenPostLegalizeGICombiner.inc"
+    includes = [
+        "//contrib/libs/llvm16/lib/Target/AArch64",
+        "//contrib/libs/llvm16/include",
+        "//contrib/libs/llvm16/lib/Target",
+    ]
+}
+
+table_gen("GenAArch64GenPostLegalizeGILowering") {
+    td = "//contrib/libs/llvm16/lib/Target/AArch64/AArch64.td"
+    flags = [
+        "-gen-global-isel-combiner",
+        "-combiners=AArch64PostLegalizerLoweringHelper",
+    ]
+    out = "AArch64GenPostLegalizeGILowering.inc"
+    includes = [
+        "//contrib/libs/llvm16/lib/Target/AArch64",
+        "//contrib/libs/llvm16/include",
+        "//contrib/libs/llvm16/lib/Target",
+    ]
+}
+
+table_gen("GenAArch64GenPreLegalizeGICombiner") {
+    td = "//contrib/libs/llvm16/lib/Target/AArch64/AArch64.td"
+    flags = [
+        "-gen-global-isel-combiner",
+        "-combiners=AArch64PreLegalizerCombinerHelper",
+    ]
+    out = "AArch64GenPreLegalizeGICombiner.inc"
+    includes = [
+        "//contrib/libs/llvm16/lib/Target/AArch64",
+        "//contrib/libs/llvm16/include",
+        "//contrib/libs/llvm16/lib/Target",
+    ]
+}
+
+table_gen("GenAArch64GenRegisterBank") {
+    td = "//contrib/libs/llvm16/lib/Target/AArch64/AArch64.td"
+    flags = [ "-gen-register-bank" ]
+    out = "AArch64GenRegisterBank.inc"
+    includes = [
+        "//contrib/libs/llvm16/lib/Target/AArch64",
+        "//contrib/libs/llvm16/include",
+        "//contrib/libs/llvm16/lib/Target",
+    ]
+}
+
+group("gen") {
+    public_deps = [
+        ":GenAArch64GenAsmMatcher",
+        ":GenAArch64GenCallingConv",
+        ":GenAArch64GenDAGISel",
+        ":GenAArch64GenFastISel",
+        ":GenAArch64GenGlobalISel",
+        ":GenAArch64GenMCPseudoLowering",
+        ":GenAArch64GenO0PreLegalizeGICombiner",
+        ":GenAArch64GenPostLegalizeGICombiner",
+        ":GenAArch64GenPostLegalizeGILowering",
+        ":GenAArch64GenPreLegalizeGICombiner",
+        ":GenAArch64GenRegisterBank",
+    ]
+}
+
+config("AArch64_private_config") {
+    include_dirs = [ "//contrib/libs/llvm16/lib/Target/AArch64" ]
+}
+
+llvm_library("AArch64") {
+    public_deps = [ ":gen" ]
+
+    deps = [
+        "//contrib/libs/llvm16/lib/Analysis:Analysis",
+        "//contrib/libs/llvm16/lib/CodeGen:CodeGen",
+        "//contrib/libs/llvm16/lib/CodeGen:AsmPrinter",
+        "//contrib/libs/llvm16/lib/CodeGen:GlobalISel",
+        "//contrib/libs/llvm16/lib/CodeGen:SelectionDAG",
+        "//contrib/libs/llvm16/lib/IR:IR",
+        "//contrib/libs/llvm16/lib/MC:MC",
+        "//contrib/libs/llvm16/lib/Target:Target",
+        "//contrib/libs/llvm16/lib/Target/AArch64/MCTargetDesc",
+        "//contrib/libs/llvm16/lib/Target/AArch64/TargetInfo",
+        "//contrib/libs/llvm16/lib/Target/AArch64/Utils",
+        "//contrib/libs/llvm16/lib/TargetParser:TargetParser",
+        "//contrib/libs/llvm16/lib/Transforms/CFGuard:CFGuard",
+        "//contrib/libs/llvm16/lib/Transforms/Scalar:Scalar",
+        "//contrib/libs/llvm16/lib/Transforms/Utils:Utils",
+    ]
+
+    configs = [ ":AArch64_private_config" ]
+
+    sources = [
+        "AArch64A53Fix835769.cpp",
+        "AArch64A57FPLoadBalancing.cpp",
+        "AArch64AdvSIMDScalarPass.cpp",
+        "AArch64AsmPrinter.cpp",
+        "AArch64BranchTargets.cpp",
+        "AArch64CallingConvention.cpp",
+        "AArch64CleanupLocalDynamicTLSPass.cpp",
+        "AArch64CollectLOH.cpp",
+        "AArch64CompressJumpTables.cpp",
+        "AArch64CondBrTuning.cpp",
+        "AArch64ConditionOptimizer.cpp",
+        "AArch64ConditionalCompares.cpp",
+        "AArch64DeadRegisterDefinitionsPass.cpp",
+        "AArch64ExpandImm.cpp",
+        "AArch64ExpandPseudoInsts.cpp",
+        "AArch64FalkorHWPFFix.cpp",
+        "AArch64FastISel.cpp",
+        "AArch64FrameLowering.cpp",
+        "AArch64ISelDAGToDAG.cpp",
+        "AArch64ISelLowering.cpp",
+        "AArch64InstrInfo.cpp",
+        "AArch64KCFI.cpp",
+        "AArch64LoadStoreOptimizer.cpp",
+        "AArch64LowerHomogeneousPrologEpilog.cpp",
+        "AArch64MCInstLower.cpp",
+        "AArch64MIPeepholeOpt.cpp",
+        "AArch64MachineFunctionInfo.cpp",
+        "AArch64MachineScheduler.cpp",
+        "AArch64MacroFusion.cpp",
+        "AArch64PBQPRegAlloc.cpp",
+        "AArch64PromoteConstant.cpp",
+        "AArch64RedundantCopyElimination.cpp",
+        "AArch64RegisterInfo.cpp",
+        "AArch64SIMDInstrOpt.cpp",
+        "AArch64SLSHardening.cpp",
+        "AArch64SelectionDAGInfo.cpp",
+        "AArch64SpeculationHardening.cpp",
+        "AArch64StackTagging.cpp",
+        "AArch64StackTaggingPreRA.cpp",
+        "AArch64StorePairSuppress.cpp",
+        "AArch64Subtarget.cpp",
+        "AArch64TargetMachine.cpp",
+        "AArch64TargetObjectFile.cpp",
+        "AArch64TargetTransformInfo.cpp",
+        "GISel/AArch64CallLowering.cpp",
+        "GISel/AArch64GlobalISelUtils.cpp",
+        "GISel/AArch64InstructionSelector.cpp",
+        "GISel/AArch64LegalizerInfo.cpp",
+        "GISel/AArch64O0PreLegalizerCombiner.cpp",
+        "GISel/AArch64PostLegalizerCombiner.cpp",
+        "GISel/AArch64PostLegalizerLowering.cpp",
+        "GISel/AArch64PostSelectOptimize.cpp",
+        "GISel/AArch64PreLegalizerCombiner.cpp",
+        "GISel/AArch64RegisterBankInfo.cpp",
+        "SMEABIPass.cpp",
+        "SVEIntrinsicOpts.cpp",
+    ]
+}

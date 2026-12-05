@@ -7,7 +7,10 @@ library("chacha_512") {
     # "//ydb/core/blobstorage/crypto",
   ]
 
-  sources = [ "chacha_512.cpp" ]
+  # ya.make: IF (NOT OS_WINDOWS AND NOT ARCH_ARM64), empty otherwise
+  if (host_cpu == "x64") {
+    sources = [ "chacha_512.cpp" ]
 
-  configs = [ ":chacha_512_private_config" ]
+    configs = [ ":chacha_512_private_config" ]
+  }
 }

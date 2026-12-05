@@ -1,0 +1,37 @@
+import("//contrib/libs/llvm16/llvm.gni")
+
+config("MCTargetDesc_private_config") {
+    include_dirs = [
+        "//contrib/libs/llvm16/lib/Target/AArch64",
+        "//contrib/libs/llvm16/lib/Target/AArch64/MCTargetDesc",
+    ]
+}
+
+llvm_library("MCTargetDesc") {
+    public_deps = [ "//contrib/libs/llvm16/lib/Target/AArch64:gen" ]
+
+    deps = [
+        "//contrib/libs/llvm16/lib/BinaryFormat:BinaryFormat",
+        "//contrib/libs/llvm16/lib/MC:MC",
+        "//contrib/libs/llvm16/lib/Target/AArch64/TargetInfo",
+        "//contrib/libs/llvm16/lib/Target/AArch64/Utils",
+        "//contrib/libs/llvm16/lib/TargetParser:TargetParser",
+    ]
+
+    configs = [ ":MCTargetDesc_private_config" ]
+
+    sources = [
+        "AArch64AsmBackend.cpp",
+        "AArch64ELFObjectWriter.cpp",
+        "AArch64ELFStreamer.cpp",
+        "AArch64InstPrinter.cpp",
+        "AArch64MCAsmInfo.cpp",
+        "AArch64MCCodeEmitter.cpp",
+        "AArch64MCExpr.cpp",
+        "AArch64MCTargetDesc.cpp",
+        "AArch64MachObjectWriter.cpp",
+        "AArch64TargetStreamer.cpp",
+        "AArch64WinCOFFObjectWriter.cpp",
+        "AArch64WinCOFFStreamer.cpp",
+    ]
+}

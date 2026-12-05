@@ -16,7 +16,6 @@ group("llvm16") {
         "//contrib/libs/llvm16/lib/CodeGen",
         "//contrib/libs/llvm16/lib/ExecutionEngine",
         "//contrib/libs/llvm16/lib/ExecutionEngine/MCJIT",
-        "//contrib/libs/llvm16/lib/ExecutionEngine/PerfJITEvents",
         "//contrib/libs/llvm16/lib/IR",
         "//contrib/libs/llvm16/lib/IRReader",
         "//contrib/libs/llvm16/lib/Linker",
@@ -40,6 +39,18 @@ group("llvm16") {
         "//contrib/libs/llvm16/lib/Transforms/Utils",
         "//contrib/libs/llvm16/lib/Transforms/Vectorize",
     ]
+
+    # yql/essentials/minikql/codegen/llvm16/ya.make
+    if (host_cpu == "arm64") {
+        public_deps += [
+            "//contrib/libs/llvm16/lib/Target/AArch64",
+            "//contrib/libs/llvm16/lib/Target/AArch64/AsmParser",
+            "//contrib/libs/llvm16/lib/Target/AArch64/Disassembler",
+        ]
+    }
+    if (host_os == "linux") {
+        public_deps += [ "//contrib/libs/llvm16/lib/ExecutionEngine/PerfJITEvents" ]
+    }
 
     public_configs = [ ":public_config" ]
 }

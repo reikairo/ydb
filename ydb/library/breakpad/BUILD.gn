@@ -1,16 +1,20 @@
 library("breakpad") {
-  deps = [
-    # "//contrib/libs/breakpad/src",  # peerdir only
-    "//contrib/libs/breakpad/src/client/linux",
-    "//ydb/library/global_plugins",
-  ]
+  deps = [ "//ydb/library/global_plugins" ]
 
-  sources = [ "minidumps.cpp" ]
+  # ya.make: IF (OS_LINUX), the module is empty elsewhere
+  if (host_os == "linux") {
+    deps += [
+      # "//contrib/libs/breakpad/src",  # peerdir only
+      "//contrib/libs/breakpad/src/client/linux",
+    ]
 
-  resources = [
-    {
-      path = "about.txt"
-      key = "internal_breakpad_about"
-    },
-  ]
+    sources = [ "minidumps.cpp" ]
+
+    resources = [
+      {
+        path = "about.txt"
+        key = "internal_breakpad_about"
+      },
+    ]
+  }
 }

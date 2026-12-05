@@ -38,7 +38,6 @@ linked_executable("ydbd") {
     "//yql/essentials/udfs/common/digest",  # peerdir only
     "//yql/essentials/udfs/common/histogram",  # peerdir only
     "//yql/essentials/udfs/common/hyperloglog",  # peerdir only
-    "//yql/essentials/udfs/common/hyperscan",  # peerdir only
     "//yql/essentials/udfs/common/ip_base",  # peerdir only
     "//yql/essentials/udfs/common/json2",  # peerdir only
     "//yql/essentials/udfs/common/math",  # peerdir only
@@ -59,7 +58,6 @@ linked_executable("ydbd") {
 
   link_select = [
     "YqlServicePolicy=exception_policy",
-    "allocator=tcmalloc",
     "minikql_codegen=llvm16",
     "retro_spans=spans",
     "topic_rpc=persqueue_v1",
@@ -67,4 +65,17 @@ linked_executable("ydbd") {
     "yql_pg_runtime=pg_wrapper",
     "yql_pg_sql_translator=pg",
   ]
+
+  # ya.make: IF (ARCH_X86_64)
+  if (host_cpu == "x64") {
+    deps += [ "//yql/essentials/udfs/common/hyperscan" ]  # peerdir only
+  }
+
+  # ya.make: ALLOCATOR(TCMALLOC_256K) only on Linux; ya's default elsewhere is
+  # the system malloc
+  if (host_os == "linux") {
+    link_select += [ "allocator=tcmalloc" ]
+  } else {
+    link_select += [ "allocator=system" ]
+  }
 }

@@ -4,7 +4,6 @@ library("profiling") {
     "//library/cpp/yt/cpu_clock",
     "//library/cpp/yt/memory",
     # "//library/cpp/yt/misc",
-    "//library/cpp/yt/rseq",
     "//library/cpp/yt/string",
     # "//library/cpp/yt/system",
   ]
@@ -16,10 +15,15 @@ library("profiling") {
     "impl.cpp",
     "per_cpu_sensor_impl.cpp",
     "producer.cpp",
-    "rseq_sensor_impl.cpp",
     "sensor.cpp",
     "simple_sensor_impl.cpp",
     "tag.cpp",
     "testing.cpp",
   ]
+
+  # ya.make: IF (OS_LINUX), rseq is Linux-only
+  if (host_os == "linux") {
+    public_deps += [ "//library/cpp/yt/rseq" ]
+    sources += [ "rseq_sensor_impl.cpp" ]
+  }
 }

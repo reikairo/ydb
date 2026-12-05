@@ -1,6 +1,5 @@
 library("rdma") {
   public_deps = [
-    "//contrib/libs/ibdrv",
     "//library/cpp/containers/absl",
     "//library/cpp/monlib/metrics",
     # "//library/cpp/threading/bounded_queue",
@@ -16,11 +15,23 @@ library("rdma") {
     "//ydb/library/actors/interconnect/address",
   ]
 
-  sources = [
-    "ctx.cpp",
-    "ctx_open.cpp",
-    "link_manager.cpp",
-    "mem_pool.cpp",
-    "rdma.cpp",
-  ]
+  # ya.make: IF (OS_LINUX) ... ELSE()
+  if (host_os == "linux") {
+    public_deps += [ "//contrib/libs/ibdrv" ]
+
+    sources = [
+      "ctx.cpp",
+      "ctx_open.cpp",
+      "link_manager.cpp",
+      "mem_pool.cpp",
+      "rdma.cpp",
+    ]
+  } else {
+    cflags_cc = [ "-DMEM_POOL_DISABLE_RDMA_SUPPORT" ]
+
+    sources = [
+      "dummy.cpp",
+      "mem_pool.cpp",
+    ]
+  }
 }
