@@ -373,9 +373,11 @@ template("protobuf_library") {
             public_deps += invoker.public_deps
         }
 
+        # the generated .pb.h are public headers: their action is a public dep
+        public_deps += [ ":$_gen_target" ]
+
         # TODO: losing default deps here?
-        deps = [ ":$_gen_target" ]
-        deps += _enum_targets
+        deps = _enum_targets
         if (_enum_targets != []) {
             deps += [ "//tools/enum_parser:runtime" ]
         }

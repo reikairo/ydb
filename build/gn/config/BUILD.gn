@@ -88,25 +88,38 @@ config("no_stdlibs") {
         "dl",
         "m",
         "pthread",
-        "rt",
     ]
+    if (host_os != "mac") {
+        # librt is a part of libSystem on macOS
+        libs += [ "rt" ]
+    }
 }
 
 config("debug_info") {
-    cflags = [
-        "-g",
-        # keep DWARF in .dwo files next to objects instead of linking it into .so
-        "-gsplit-dwarf",
-        # no template arguments in DW_AT_name - debugger rebuilds them
-        "-gsimple-template-names",
-        # with -gsplit-dwarf clang writes the whole command line into .dwo, so any
-        # flag that doesn't affect codegen (-ftime-trace, -W*, ...) changes it
-        "-gno-record-command-line",
-    ]
+    if (host_os == "mac") {
+        # Mach-O: no split DWARF and no compressed debug sections; the DWARF
+        # stays in the objects, as with ya's NO_SPLIT_DWARF on macOS
+        cflags = [
+            "-g",
+            "-gsimple-template-names",
+            "-gno-record-command-line",
+        ]
+    } else {
+        cflags = [
+            "-g",
+            # keep DWARF in .dwo files next to objects instead of linking it into .so
+            "-gsplit-dwarf",
+            # no template arguments in DW_AT_name - debugger rebuilds them
+            "-gsimple-template-names",
+            # with -gsplit-dwarf clang writes the whole command line into .dwo, so any
+            # flag that doesn't affect codegen (-ftime-trace, -W*, ...) changes it
+            "-gno-record-command-line",
+        ]
 
-    if (debug_compression != "none") {
-        cflags += [ "-gz=$debug_compression" ]
-        ldflags = [ "-Wl,--compress-debug-sections=$debug_compression" ]
+        if (debug_compression != "none") {
+            cflags += [ "-gz=$debug_compression" ]
+            ldflags = [ "-Wl,--compress-debug-sections=$debug_compression" ]
+        }
     }
 }
 
@@ -151,7 +164,10 @@ config("shared_library") {
     # within it, not looked up in the ~2000 libraries a program loads: most of
     # its startup otherwise. Weak ones (Y_WEAK defaults, inline functions) stay
     # interposable, as without it; -Bsymbolic-functions would bind them too.
-    ldflags = [ "-Wl,-Bsymbolic-non-weak-functions" ]
+    # (ELF only: Mach-O binds within an image by its two-level namespace.)
+    if (host_os != "mac") {
+        ldflags = [ "-Wl,-Bsymbolic-non-weak-functions" ]
+    }
 }
 
 config("static_library") {
@@ -188,7 +204,11 @@ config("yql_abi") {
 }
 
 config("no_undefined") {
-    ldflags = [ "-Wl,--no-undefined" ]
+    if (host_os == "mac") {
+        ldflags = [ "-Wl,-undefined,error" ]
+    } else {
+        ldflags = [ "-Wl,--no-undefined" ]
+    }
 }
 
 # The main key of ydb/core/blobstorage/crypto/default.h, defined by the

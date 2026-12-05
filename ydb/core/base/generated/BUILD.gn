@@ -52,7 +52,12 @@ template("codegen") {
         forward_variables_from(invoker, "*", [ "deps", "sources" ])
 
         # Append to default deps
-        deps = [ ":$_gen_target" ]
+        # the generated headers are public: the generator is a public dep
+        if (!defined(public_deps)) {
+            public_deps = []
+        }
+        public_deps += [ ":$_gen_target" ]
+        deps = []
         if (defined(invoker.deps)) {
             deps += invoker.deps
         }

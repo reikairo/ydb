@@ -1,27 +1,44 @@
-config("base") {
-  cflags = [
-    "-arch", "x86_64",
-  ]
-  ldflags = [
-    "-arch", "x86_64",
-    "-rpath", "@loader_path/.",
-    "-undefined", "error",
-  ]
+# macOS on Apple Silicon with ya's clang (clang_bin_path) and an Apple SDK:
+# the flags of ya make for darwin-arm64 (build/ymake_conf.py), the tools of
+# //build/gn/toolchain/linux otherwise.
+
+declare_args() {
+  # the Apple SDK to compile and link against, as scripts/ya-make-mac of the
+  # workspace and BUILD-macos.md select it
+  mac_sdk_path = "/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk"
+
+  # the deployment target, ya's MACOS_VERSION_MIN
+  mac_deployment_target = "11.0"
+}
+
+if (current_toolchain == default_toolchain) {
+  pool("link_pool") {
+    depth = link_pool_size
+  }
 }
 
 template("clang_toolchain") {
   not_needed([ "invoker" ])
 
   toolchain(target_name) {
-    cc = "clang"
-    cxx = "clang++"
-    ar = "ar"
-    ld = cxx
+    assert(clang_bin_path != "", "set clang_bin_path to ya's darwin-arm64 clang in args.gn")
+    cc = "$clang_bin_path/clang"
+    cxx = "$clang_bin_path/clang++"
+    ar = "$clang_bin_path/llvm-ar"
+    ld = "$cxx -fuse-ld=$clang_bin_path/ld64.lld"
 
     lib_switch = "-l"
+    framework_switch = "-framework "
 
-    _abs_root = rebase_path("//.")
+    _target = "--target=arm64-apple-macos$mac_deployment_target -mmacosx-version-min=$mac_deployment_target"
+    sysroot = "$_target --sysroot=$mac_sdk_path -isysroot $mac_sdk_path"
+
+    _abs_root = string_replace(string_replace(rebase_path("//.") + "/", "/./", "/"), "//", "/")
     _post_compile = rebase_path("//build/gn/scripts/post_compile.py", root_build_dir)
+    _pch_launcher_args = ""
+    if (pch_mode == "global") {
+      _pch_launcher_args = "--global-pch"
+    }
 
     tool("stamp") {
       command = "touch {{output}}"
@@ -34,9 +51,9 @@ template("clang_toolchain") {
     }
 
     tool("asm") {
-      command_launcher = "python3 \"$_post_compile\" \"$_abs_root\" --time-trace=$time_trace --"
+      command_launcher = cc_wrapper
       depfile = "{{output}}.d"
-      command = "$cc -MMD -MF $depfile {{defines}} {{include_dirs}} {{cflags}} {{cflags_c}} -c {{source}} -o {{output}}"
+      command = "$cc $sysroot --start-no-unused-arguments {{defines}} --end-no-unused-arguments {{include_dirs}} {{asmflags}} -c {{source}} -o {{output}}"
       depsformat = "gcc"
       description = "ASM {{output}}"
       outputs = [
@@ -45,29 +62,31 @@ template("clang_toolchain") {
     }
 
     tool("cc") {
-      command_launcher = "python3 \"$_post_compile\" \"$_abs_root\" --time-trace=$time_trace --"
+      command_launcher = "python3 \"$_post_compile\" \"$_abs_root\" --time-trace=$time_trace $cc_wrapper --"
       depfile = "{{output}}.d"
-      command = "$cc -MMD -MF $depfile {{defines}} {{include_dirs}} {{cflags}} {{cflags_c}} -c {{source}} -o {{output}}"
+      command = "$cc $sysroot -MD -MF $depfile {{defines}} {{include_dirs}} {{cflags}} {{cflags_c}} -c {{source}} -o {{output}}"
       depsformat = "gcc"
       description = "CC {{output}}"
+      restat = true
       outputs = [
         "{{source_out_dir}}/{{target_output_name}}.{{source_file_part}}.o",
       ]
     }
 
     tool("cxx") {
-      command_launcher = "python3 \"$_post_compile\" \"$_abs_root\" --time-trace=$time_trace --"
+      command_launcher = "python3 \"$_post_compile\" \"$_abs_root\" $_pch_launcher_args --time-trace=$time_trace $cc_wrapper --"
       depfile = "{{output}}.d"
-      command = "$cxx -MMD -MF $depfile {{defines}} {{include_dirs}} {{cflags}} {{cflags_cc}} -c {{source}} -o {{output}}"
+      command = "$cxx $sysroot -MD -MF $depfile {{defines}} {{include_dirs}} {{cflags}} {{cflags_cc}} -c {{source}} -o {{output}}"
       depsformat = "gcc"
       description = "CXX {{output}}"
+      restat = true
       outputs = [
         "{{source_out_dir}}/{{target_output_name}}.{{source_file_part}}.o",
       ]
     }
 
     tool("alink") {
-      command = "rm -f {{output}} && $ar rcs {{output}} {{inputs}}"
+      command = "rm -f {{output}} && $ar --format=darwin rcs {{output}} {{inputs}}"
       description = "AR {{output}}"
       outputs = [
         "{{target_out_dir}}/{{target_output_name}}{{output_extension}}",
@@ -77,16 +96,18 @@ template("clang_toolchain") {
     }
 
     tool("solink") {
-      dylib = "{{root_out_dir}}/{{target_output_name}}{{output_extension}}"
-      tocname = dylib + ".TOC"
-      temporary_tocname = dylib + ".tmp"
+      pool = ":link_pool($default_toolchain)"
 
-      does_reexport_command = "[ ! -e $dylib -o ! -e $tocname ] || otool -l $dylib | grep -q LC_REEXPORT_DYLIB"
-      link_command = "$ld -shared {{ldflags}} -install_name @rpath/$dylib -o $dylib {{inputs}} {{solibs}} {{libs}}"
-      toc_command = "{ otool -l $dylib | grep LC_ID_DYLIB -A 5; nm -gP $dylib | cut -f1-2 -d' ' | grep -v U\$\$; true; }"
-      replace_command = "if ! cmp -s $temporary_tocname $tocname; then mv $temporary_tocname $tocname"
+      soname = "{{target_output_name}}{{output_extension}}"
+      sofile = "{{root_out_dir}}/$soname"
+      tocname = sofile + ".TOC"
+      temporary_tocname = tocname + ".tmp"
 
-      command = "if $does_reexport_command ; then $link_command && $toc_command > $tocname; else $link_command && $toc_command > $temporary_tocname && $replace_command ; fi; fi"
+      link_command = "$ld $sysroot -dynamiclib {{ldflags}} -install_name @rpath/$soname -o $sofile -Wl,-all_load {{inputs}} {{solibs}} {{libs}} {{frameworks}}"
+      toc_command = "{ $clang_bin_path/llvm-otool -l $sofile | grep -A 5 LC_ID_DYLIB ; $clang_bin_path/llvm-nm -gUP $sofile | cut -f1-2 -d' '; } > $temporary_tocname"
+      replace_command = "if ! cmp -s $temporary_tocname $tocname; then mv $temporary_tocname $tocname; fi"
+
+      command = "$link_command && $toc_command && $replace_command"
       description = "SOLINK {{output}}"
       default_output_extension = ".dylib"
       output_prefix = "lib"
@@ -94,17 +115,19 @@ template("clang_toolchain") {
       restat = true
 
       outputs = [
-        dylib,
+        sofile,
         tocname,
       ]
 
-      link_output = dylib
+      link_output = sofile
       depend_output = tocname
     }
 
     tool("link") {
+      pool = ":link_pool($default_toolchain)"
+
       outfile = "{{root_out_dir}}/{{target_output_name}}{{output_extension}}"
-      command = "$ld {{ldflags}} -o $outfile {{inputs}} {{solibs}} {{libs}}"
+      command = "$ld $sysroot -Wl,-export_dynamic {{ldflags}} -o $outfile -Wl,-all_load {{inputs}} {{solibs}} {{libs}} {{frameworks}}"
       description = "LINK $outfile"
       outputs = [
         outfile,

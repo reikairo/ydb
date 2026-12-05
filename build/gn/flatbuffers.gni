@@ -47,10 +47,13 @@ template("flatbuffers_library") {
     }
 
     source_set(target_name) {
-        public_deps = [ "//contrib/libs/flatbuffers" ]
+        # the generated headers are public: their action is a public dep
+        public_deps = [
+            "//contrib/libs/flatbuffers",
+            ":$_gen_target",
+        ]
 
         deps = []
-        deps += [ ":$_gen_target" ]
 
         sources = get_target_outputs(":$_gen_target")
 

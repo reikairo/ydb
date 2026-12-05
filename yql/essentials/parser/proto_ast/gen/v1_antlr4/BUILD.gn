@@ -53,11 +53,13 @@ antlr4_run("antlr4_cpp") {
 library("v1_antlr4") {
   sources = get_target_outputs(":antlr4_cpp")
 
-  deps = [ ":antlr4_cpp" ]
 
   public_deps = [
     "//contrib/libs/antlr4_cpp_runtime",
     "//yql/essentials/parser/proto_ast/antlr4",
     "//yql/essentials/parser/proto_ast/gen/v1_proto_split_antlr4",
   ]
+
+  # the generated headers are public: the generator is a public dep
+  public_deps += [ ":antlr4_cpp" ]
 }

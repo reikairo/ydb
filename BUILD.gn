@@ -42,7 +42,6 @@ group("all") {
         "//ydb/library/yaml_config/tools/dump_ds_init:yaml-to-proto-dump-ds-init",
         "//ydb/library/yaml_config/tools/fuse:yaml-config-fuse",
         "//ydb/library/yaml_config/tools/simple_json_diff",
-        "//ydb/library/yql/dq/comp_nodes/hash_join_utils/simd/exec/add_columns",
         "//ydb/library/yql/providers/clickhouse/actors",
         "//ydb/library/yql/providers/clickhouse/expr_nodes",
         "//ydb/library/yql/providers/common/arrow",
@@ -109,6 +108,9 @@ group("all") {
         "//ydb/udfs/native/text",
         "//ydb/udfs/native/trie",
     ]
+    if (host_cpu == "x64" && host_os == "linux") {
+        deps += [ "//ydb/library/yql/dq/comp_nodes/hash_join_utils/simd/exec/add_columns" ]
+    }
 }
 
 group("tests") {
@@ -813,7 +815,6 @@ group("tests") {
         "//ydb/library/yql/dq/actors/compute/ut/large",
         "//ydb/library/yql/dq/actors/spilling/ut",
         "//ydb/library/yql/dq/common/ut",
-        "//ydb/library/yql/dq/comp_nodes/hash_join_utils/simd/exec/add_columns",
         "//ydb/library/yql/dq/comp_nodes/hash_join_utils/simd/exec/pack_tuple",
         "//ydb/library/yql/dq/comp_nodes/hash_join_utils/simd/exec/runtime_dispatching:main",
         "//ydb/library/yql/dq/comp_nodes/hash_join_utils/simd/exec/stream_store",
@@ -988,4 +989,7 @@ group("tests") {
         "//ydb/udfs/wasm/log_parsing/ut",
         "//ydb/udfs/wasm/trie/ut",
     ]
+    if (host_cpu == "x64" && host_os == "linux") {
+        deps += [ "//ydb/library/yql/dq/comp_nodes/hash_join_utils/simd/exec/add_columns" ]
+    }
 }

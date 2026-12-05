@@ -1,12 +1,16 @@
-import("//build/gn/config/linux/deps.gni")
-
 config("public_config") {
-    include_dirs = [
-        "include/readpassphrase",
-        "memfd_create",
-        "random",
-        "reallocarray",
-    ]
+    if (host_os == "mac") {
+        include_dirs = [
+            "reallocarray",
+        ]
+    } else {
+        include_dirs = [
+            "include/readpassphrase",
+            "memfd_create",
+            "random",
+            "reallocarray",
+        ]
+    }
 }
 
 config("private_config") {
@@ -17,17 +21,27 @@ config("private_config") {
 }
 
 system_library("libc_compat") {
-    sources = [
-        "explicit_bzero.c",
-        "memfd_create/memfd_create.c",
-        "random/getentropy.c",
-        "random/getrandom.c",
-        "readpassphrase.c",
-        "reallocarray/reallocarray.c",
-        "string.c",
-        "strlcat.c",
-        "strlcpy.c",
-    ]
+    if (host_os == "mac") {
+        # ya.make: OS_DARWIN
+        sources = [
+            "explicit_bzero.c",
+            "memrchr.c",
+            "reallocarray/reallocarray.c",
+            "string.c",
+        ]
+    } else {
+        sources = [
+            "explicit_bzero.c",
+            "memfd_create/memfd_create.c",
+            "random/getentropy.c",
+            "random/getrandom.c",
+            "readpassphrase.c",
+            "reallocarray/reallocarray.c",
+            "string.c",
+            "strlcat.c",
+            "strlcpy.c",
+        ]
+    }
 
     public_configs = [ ":public_config" ]
     configs = [ ":private_config" ]

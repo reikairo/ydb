@@ -42,7 +42,9 @@ config("private_config") {
 
 library("v1_antlr4") {
   sources = get_target_outputs(":antlr4_cpp")
-  deps = [ ":antlr4_cpp" ]
   public_deps = [ "//contrib/libs/antlr4_cpp_runtime" ]
   configs = [ ":private_config" ]
+
+  # the generated headers are public: the generator is a public dep
+  public_deps += [ ":antlr4_cpp" ]
 }

@@ -1,0 +1,20 @@
+config("base") {
+    # what ya's darwin platform defines for every module
+    defines = [
+        "_THREAD_SAFE",
+        "_PTHREADS",
+        "_REENTRANT",
+    ]
+
+    ldflags = [
+        "-Wl,-rpath,@loader_path",
+        "-Wl,-headerpad_max_install_names",
+    ]
+
+    # the frameworks util and contrib libraries call into
+    frameworks = [
+        "CoreFoundation.framework",
+        "SystemConfiguration.framework",
+        "Security.framework",
+    ]
+}
