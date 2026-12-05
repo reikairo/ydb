@@ -6,7 +6,7 @@
 
 using namespace NKikimr::NKqp;
 
-TString ToLower(TString s) {
+static TString ToLower(TString s) {
     for (char& c : s) {
         c = std::tolower(c);
     }
