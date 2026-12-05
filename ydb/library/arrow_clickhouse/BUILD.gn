@@ -15,6 +15,14 @@ config("arrow_clickhouse_public_config") {
     ".",
     "base",
   ]
+
+  if (host_os != "linux") {
+    # base/common/mremap.cpp is the same as the one of the clickhouse UDF
+    # client, and -all_load links both: give this copy its own name, also in
+    # the users of base/common/mremap.h (macOS has no mremap, the inline
+    # mremap there calls the fallback)
+    defines = [ "mremap_fallback=arrow_clickhouse_mremap_fallback" ]
+  }
 }
 
 library("arrow_clickhouse") {
