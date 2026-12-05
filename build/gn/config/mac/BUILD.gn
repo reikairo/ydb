@@ -11,6 +11,11 @@ config("base") {
         "-fsigned-char",
         "-mno-outline-atomics",
         "-fno-common",
+
+        # the macOS SDK deprecates sprintf, OSSpinLock and others that
+        # contrib code calls (ya builds contrib with -Wno-everything), and
+        # gn builds everything with -Werror
+        "-Wno-deprecated-declarations",
     ]
 
     ldflags = [

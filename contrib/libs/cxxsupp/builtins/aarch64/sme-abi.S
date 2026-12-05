@@ -351,7 +351,7 @@ DEFINE_COMPILERRT_FUNCTION(__arm_sme_restore)
   // Restore za.
   smstart za
   add     x0, x0, #16
-  bl      __arm_tpidr2_restore
+  bl      FUNC_SYMBOL(SYMBOL_NAME(__arm_tpidr2_restore))
   sub     x0, x0, #16
 
 1:

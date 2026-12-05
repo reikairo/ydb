@@ -16,8 +16,12 @@ system_library("libcxxabi-parts") {
     sources = [
         "//contrib/libs/cxxsupp/libcxxabi/src/abort_message.cpp",
         "//contrib/libs/cxxsupp/libcxxabi/src/cxa_demangle.cpp",
-        "//contrib/libs/cxxsupp/libcxxabi/src/cxa_thread_atexit.cpp",
     ]
 
     configs = [ ":private_config" ]
+
+    # glibc has __cxa_thread_atexit_impl; on darwin thread_local destructors go to _tlv_atexit, and the whole-archive libcxx would leave the call undefined
+    if (host_os == "linux") {
+        sources += [ "//contrib/libs/cxxsupp/libcxxabi/src/cxa_thread_atexit.cpp" ]
+    }
 }

@@ -25,7 +25,9 @@ template("clang_toolchain") {
     cc = "$clang_bin_path/clang"
     cxx = "$clang_bin_path/clang++"
     ar = "$clang_bin_path/llvm-ar"
-    ld = "$cxx -fuse-ld=$clang_bin_path/ld64.lld"
+    # as ya links: clang passes -arch and the rest of ld64's arguments only
+    # to a linker it knows by name, so lld by name and ld64.lld by path
+    ld = "$cxx -fuse-ld=lld --ld-path=$clang_bin_path/ld64.lld -Wl,-platform_version,macos,$mac_deployment_target,$mac_deployment_target"
 
     lib_switch = "-l"
     framework_switch = "-framework "

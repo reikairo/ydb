@@ -10,9 +10,13 @@ config("private_config") {
     ]
     defines = [
         "_LIBCPP_HAS_NO_PRAGMA_SYSTEM_HEADER",
-        "_LIBUNWIND_HAVE_GETAUXVAL",
         "_LIBUNWIND_IS_NATIVE_ONLY",
     ]
+
+    # getauxval is glibc's; ya defines it on Linux only
+    if (host_os == "linux") {
+        defines += [ "_LIBUNWIND_HAVE_GETAUXVAL" ]
+    }
     include_dirs = [ "include" ]
 }
 

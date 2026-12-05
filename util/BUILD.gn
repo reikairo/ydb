@@ -4,6 +4,12 @@ config("util_private_config") {
     "-Wno-logical-op-parentheses",
     "-Wno-deprecated-volatile",
   ]
+
+  # charset/ya.make: SRC(wide_sse41.cpp -DSSE41_STUB) outside x86_64; no
+  # other util source reads it
+  if (host_cpu != "x64") {
+    defines = [ "SSE41_STUB" ]
+  }
 }
 
 config("util_public_config") {
