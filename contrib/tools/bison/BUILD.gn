@@ -170,5 +170,9 @@ contrib_library("lib") {
             "lib/obstack_printf.c",
             "lib/strverscmp.c",
         ]
+
+        # iconv: macOS's libiconv, as ya's USE_ICONV=local; contrib/libs/libiconv
+        # would bring a second locale_charset into the whole-archive link
+        libs = [ "iconv" ]
     }
 }

@@ -29,7 +29,6 @@ contrib_library("lib") {
         "lib/execute.c",
         "lib/exitfail.c",
         "lib/fatal-signal.c",
-        "lib/fclose.c",
         "lib/fcntl.c",
         "lib/fd-hook.c",
         "lib/fd-safer-flag.c",
@@ -98,6 +97,12 @@ contrib_library("lib") {
             "lib/regex.c",
             "lib/secure_getenv.c",
         ]
+    }
+
+    # rpl_fclose, which nothing calls, needs freading: glibc has __freading,
+    # macOS none. ya leaves the object out of the link, whole-archive cannot
+    if (host_os != "mac") {
+        sources += [ "lib/fclose.c" ]
     }
 }
 
