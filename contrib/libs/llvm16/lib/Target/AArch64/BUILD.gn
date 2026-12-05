@@ -238,6 +238,8 @@ table_gen("GenAArch64GenSystemOperands") {
 
 group("gen") {
     public_deps = [
+        # llvm/IR/Intrinsics.h, which the AArch64 headers include
+        "//contrib/libs/llvm16/lib/IR:IntrinsicEnums",
         ":GenAArch64GenAsmMatcher",
         ":GenAArch64GenCallingConv",
         ":GenAArch64GenDAGISel",

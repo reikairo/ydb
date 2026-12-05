@@ -1,10 +1,5 @@
 config("sharding_private_config") {
-  cflags = [
-    "-Wno-implicit-const-int-float-conversion",
-
-    # ydb/core/util/btree_cow.h through the headers of schemeshard, not a dep
-    "-Wno-deprecated-anon-enum-enum-conversion",
-  ]
+  cflags = [ "-Wno-implicit-const-int-float-conversion" ]
 }
 
 library("sharding") {

@@ -64,4 +64,14 @@ contrib_library("libidn") {
     if (host_os == "linux") {
         sources += [ "gl/getprogname.c" ]
     }
+
+    if (host_os == "mac") {
+        # strverscmp: glibc has it, macOS not; ya leaves version.c out of the
+        # link, the whole-archive link needs it
+        sources += [ "lib/gl/strverscmp.c" ]
+
+        # iconv: macOS's libiconv, libSystem has none (ya links
+        # contrib/libs/libiconv/static with its libiconv_* names instead)
+        libs = [ "iconv" ]
+    }
 }

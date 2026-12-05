@@ -1,8 +1,3 @@
-config("columns_private_config") {
-  # ydb/core/util/btree_cow.h through the headers of schemeshard, not a dep
-  cflags = [ "-Wno-deprecated-anon-enum-enum-conversion" ]
-}
-
 library("columns") {
   public_deps = [
     "//ydb/core/formats/arrow",
@@ -20,8 +15,6 @@ library("columns") {
     # "//ydb/library/formats/arrow",
     "//yql/essentials/minikql",
   ]
-
-  configs = [ ":columns_private_config" ]
 
   sources = [
     "schema.cpp",

@@ -16,6 +16,11 @@ config("base") {
         # contrib code calls (ya builds contrib with -Wno-everything), and
         # gn builds everything with -Werror
         "-Wno-deprecated-declarations",
+
+        # ydb/core/util/btree_cow.h compares two anonymous enums, and many
+        # targets reach it through other headers without the public config
+        # of ydb/core/util; ya passes this everywhere
+        "-Wno-deprecated-anon-enum-enum-conversion",
     ]
 
     ldflags = [
