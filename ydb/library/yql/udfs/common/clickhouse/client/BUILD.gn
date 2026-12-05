@@ -8,9 +8,15 @@ config("client_private_config") {
     "DBMS_VERSION_MAJOR=21",
     "DBMS_VERSION_MINOR=18",
     "DBMS_VERSION_PATCH=0",
-    "OS_LINUX",
     "USE_PARQUET",
   ]
+
+  # ya.make: GLOBAL -DOS_DARWIN / -DOS_LINUX
+  if (host_os == "linux") {
+    defines += [ "OS_LINUX" ]
+  } else {
+    defines += [ "OS_DARWIN" ]
+  }
 }
 
 config("client_public_config") {

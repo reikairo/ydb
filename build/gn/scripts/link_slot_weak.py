@@ -301,8 +301,9 @@ def flags_signature(argv):
     """Of the borrowed flags: what beside the headers (ninja inputs already)
     the dump depends on. A --stamp of it lets the action skip the AST dumps
     when the commands changed but not for this slot's own translation
-    unit."""
-    return hashlib.sha256(" ".join(argv).encode()).hexdigest()
+    unit. The directive is a part of it: a header rendered with another one
+    is stale whatever the flags."""
+    return hashlib.sha256((" ".join(argv) + "\0" + WEAK_DIRECTIVE).encode()).hexdigest()
 
 
 def append_dep(depfile, path):
