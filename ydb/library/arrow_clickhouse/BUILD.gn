@@ -1,8 +1,13 @@
 config("arrow_clickhouse_private_config") {
-  defines = [
-    "__POPCNT__",
-    "__SSE2__",
-  ]
+  defines = []
+
+  # x86 only: ya defines neither on darwin arm64
+  if (host_cpu == "x64") {
+    defines += [
+      "__POPCNT__",
+      "__SSE2__",
+    ]
+  }
 }
 
 config("arrow_clickhouse_public_config") {

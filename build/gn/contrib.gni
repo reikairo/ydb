@@ -16,6 +16,12 @@ template("contrib_tool") {
         if (defined(invoker.configs)) {
            configs += invoker.configs
         }
+
+        # as in contrib_library() below
+        _no_warnings = "//build/gn/config:no_warnings"
+        if (host_os != "linux" && configs + [ _no_warnings ] - [ _no_warnings ] == configs) {
+            configs += [ _no_warnings ]
+        }
     }
 }
 

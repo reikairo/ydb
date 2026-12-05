@@ -160,4 +160,15 @@ contrib_library("lib") {
     ]
 
     configs = [ ":private_config" ]
+
+    # ya.make: ELSEIF (OS_DARWIN), glibc has these
+    if (host_os == "mac") {
+        sources += [
+            "lib/error.c",
+            "lib/fpending.c",
+            "lib/obstack.c",
+            "lib/obstack_printf.c",
+            "lib/strverscmp.c",
+        ]
+    }
 }
