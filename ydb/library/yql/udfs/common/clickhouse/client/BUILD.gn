@@ -10,13 +10,6 @@ config("client_private_config") {
     "DBMS_VERSION_PATCH=0",
     "USE_PARQUET",
   ]
-
-  # ya.make: GLOBAL -DOS_DARWIN / -DOS_LINUX
-  if (host_os == "linux") {
-    defines += [ "OS_LINUX" ]
-  } else {
-    defines += [ "OS_DARWIN" ]
-  }
 }
 
 config("client_public_config") {
@@ -25,6 +18,14 @@ config("client_public_config") {
     "base/pcg-random",
     "src",
   ]
+
+  # ya.make: GLOBAL -DOS_DARWIN / -DOS_LINUX, its headers need it in the
+  # users too (CLOCK_MONOTONIC_COARSE in IO/ReadBufferFromFileBase.h on mac)
+  if (host_os == "linux") {
+    defines = [ "OS_LINUX" ]
+  } else {
+    defines = [ "OS_DARWIN" ]
+  }
 }
 
 library("client") {
