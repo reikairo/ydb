@@ -88,7 +88,10 @@ template("clang_toolchain") {
     }
 
     tool("alink") {
-      command = "rm -f {{output}} && $ar --format=darwin rcs {{output}} {{inputs}}"
+      # thin archives: the objects stay where they are, a full archive would
+      # copy them (some 20 GiB for ydbd with debug info). llvm-ar makes thin
+      # ones only in the gnu format, which ld64.lld reads all the same
+      command = "rm -f {{output}} && $ar --format=gnu rcsT {{output}} {{inputs}}"
       description = "AR {{output}}"
       outputs = [
         "{{target_out_dir}}/{{target_output_name}}{{output_extension}}",
