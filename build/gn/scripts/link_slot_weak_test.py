@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from link_slot_weak import append_dep, compile_argv, flags_signature
+from link_slot_weak import WEAK_DIRECTIVE, append_dep, compile_argv, flags_signature
 
 
 class AppendDepTest(unittest.TestCase):
@@ -86,7 +86,7 @@ class StampTest(unittest.TestCase):
             out, stamp, dep, dumps = self.run_main(tmp, "stale\n", declared={"_ZN1fEv"})
             dumps.assert_called_once()
             with open(out) as f:
-                self.assertIn(".weak _ZN1fEv", f.read())
+                self.assertIn("%s _ZN1fEv" % WEAK_DIRECTIVE, f.read())
             with open(dep) as f:                      # the commands appended to clang's
                 self.assertIn("cc.json", f.read())
             with open(stamp) as f:

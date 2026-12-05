@@ -1,3 +1,9 @@
+declare_args() {
+    # The java that runs antlr: $PATH's, or e.g. the JDK of ya's tool cache
+    # where the system has none (macOS ships only a stub)
+    antlr_java = "java"
+}
+
 template("antlr_run") {
     assert(defined(invoker.version), "antlr_run requires `version` (3 or 4)")
     assert(defined(invoker.grammar), "antlr_run requires `grammar`")
@@ -66,11 +72,11 @@ template("antlr_run") {
                  get_target_outputs(invoker.templates_target)
 
         # TODO: run through a hermetic JDK (ya make uses build/platform/java/jdk)
-        # instead of `java` from $PATH.
+        # instead of `java` from $PATH (or antlr_java of args.gn).
         #
         args = [
             rebase_path(_templates_dir),
-            "java", "-jar", rebase_path(_jar),
+            antlr_java, "-jar", rebase_path(_jar),
             rebase_path(invoker.grammar),
         ]
         args += _language_args

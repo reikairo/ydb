@@ -116,6 +116,13 @@ template("contrib_library") {
            configs += invoker.configs
         }
 
+        # ya builds contrib with -Wno-everything; here contrib keeps -Werror,
+        # clean on Linux, but other platforms' code paths warn
+        _no_warnings = "//build/gn/config:no_warnings"
+        if (host_os != "linux" && configs + [ _no_warnings ] - [ _no_warnings ] == configs) {
+            configs += [ _no_warnings ]
+        }
+
         # Link slots: a provider's definitions stay strong; an interface's
         # dependents get weak references, the library itself does not, see
         # library() in //build/gn/base.gni

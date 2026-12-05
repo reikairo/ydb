@@ -115,6 +115,13 @@ def generate_cpp(entries, sizes, data_path, data_include, data_digest):
     # Escape the absolute path for both the assembler and the C++ string literal.
     incbin_path = os.path.abspath(data_path).replace("\\", "\\\\").replace('"', '\\"')
 
+    if sys.platform == "darwin":
+        # Mach-O has no ELF section names or flags: the read-only data of
+        # the text segment
+        pushsection = '    ".pushsection __TEXT,__const\\n"'
+    else:
+        pushsection = '    ".pushsection %s,\\"a%s\\",@progbits\\n"' % (
+            section, "l" if section == LARGE_SECTION_NAME else "")
     lines += [
         # Clang records __has_include lookups in its depfile without parsing
         # the blob. The dependency belongs only to this generated source.
@@ -123,7 +130,7 @@ def generate_cpp(entries, sizes, data_path, data_include, data_digest):
         "#endif",
         "",
         "__asm__(",
-        '    ".pushsection %s,\\"a%s\\",@progbits\\n"' % (section, "l" if section == LARGE_SECTION_NAME else ""),
+        pushsection,
         '    ".p2align 0\\n"',
         '    "%s:\\n"' % holder,
         '    ".incbin \\"%s\\"\\n"' % incbin_path.replace("\\", "\\\\").replace('"', '\\"'),

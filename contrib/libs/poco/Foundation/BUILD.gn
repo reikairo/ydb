@@ -11,6 +11,10 @@ config("private_config") {
         "-Wno-misleading-indentation",
         "-Wno-sign-compare",
     ]
+    if (host_os == "mac") {
+        # ya.make: IF (OS_DARWIN)
+        defines = [ "POCO_NO_STAT64" ]
+    }
 }
 
 contrib_library("Foundation") {

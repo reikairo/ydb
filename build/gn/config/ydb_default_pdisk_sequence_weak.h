@@ -6,4 +6,9 @@
 // (see //build/gn/config:ydb_default_pdisk_sequence_weak): a weak reference
 // lets the shared library link with --no-undefined, the loader resolves it to
 // the program's definition.
+#if defined(__APPLE__)
+// Mach-O: its own directive, and C names get a leading underscore
+__asm__(".weak_reference __ZN7NKikimr6NPDisk23YdbDefaultPDiskSequenceE");
+#else
 __asm__(".weak _ZN7NKikimr6NPDisk23YdbDefaultPDiskSequenceE");
+#endif
