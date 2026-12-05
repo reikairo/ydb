@@ -137,6 +137,105 @@ table_gen("GenAArch64GenRegisterBank") {
     ]
 }
 
+# for contrib/libs/llvm16/lib/Target/AArch64/MCTargetDesc
+table_gen("GenAArch64GenAsmWriter") {
+    td = "//contrib/libs/llvm16/lib/Target/AArch64/AArch64.td"
+    flags = [ "-gen-asm-writer" ]
+    out = "AArch64GenAsmWriter.inc"
+    includes = [
+        "//contrib/libs/llvm16/lib/Target/AArch64",
+        "//contrib/libs/llvm16/include",
+        "//contrib/libs/llvm16/lib/Target",
+    ]
+}
+
+# for contrib/libs/llvm16/lib/Target/AArch64/MCTargetDesc
+table_gen("GenAArch64GenAsmWriter1") {
+    td = "//contrib/libs/llvm16/lib/Target/AArch64/AArch64.td"
+    flags = [
+        "-gen-asm-writer",
+        "-asmwriternum=1",
+    ]
+    out = "AArch64GenAsmWriter1.inc"
+    includes = [
+        "//contrib/libs/llvm16/lib/Target/AArch64",
+        "//contrib/libs/llvm16/include",
+        "//contrib/libs/llvm16/lib/Target",
+    ]
+}
+
+# for contrib/libs/llvm16/lib/Target/AArch64/Disassembler
+table_gen("GenAArch64GenDisassemblerTables") {
+    td = "//contrib/libs/llvm16/lib/Target/AArch64/AArch64.td"
+    flags = [ "-gen-disassembler" ]
+    out = "AArch64GenDisassemblerTables.inc"
+    includes = [
+        "//contrib/libs/llvm16/lib/Target/AArch64",
+        "//contrib/libs/llvm16/include",
+        "//contrib/libs/llvm16/lib/Target",
+    ]
+}
+
+# for contrib/libs/llvm16/lib/Target/AArch64/Utils
+table_gen("GenAArch64GenInstrInfo") {
+    td = "//contrib/libs/llvm16/lib/Target/AArch64/AArch64.td"
+    flags = [ "-gen-instr-info" ]
+    out = "AArch64GenInstrInfo.inc"
+    includes = [
+        "//contrib/libs/llvm16/lib/Target/AArch64",
+        "//contrib/libs/llvm16/include",
+        "//contrib/libs/llvm16/lib/Target",
+    ]
+}
+
+# for contrib/libs/llvm16/lib/Target/AArch64/MCTargetDesc
+table_gen("GenAArch64GenMCCodeEmitter") {
+    td = "//contrib/libs/llvm16/lib/Target/AArch64/AArch64.td"
+    flags = [ "-gen-emitter" ]
+    out = "AArch64GenMCCodeEmitter.inc"
+    includes = [
+        "//contrib/libs/llvm16/lib/Target/AArch64",
+        "//contrib/libs/llvm16/include",
+        "//contrib/libs/llvm16/lib/Target",
+    ]
+}
+
+# for contrib/libs/llvm16/lib/Target/AArch64/Utils
+table_gen("GenAArch64GenRegisterInfo") {
+    td = "//contrib/libs/llvm16/lib/Target/AArch64/AArch64.td"
+    flags = [ "-gen-register-info" ]
+    out = "AArch64GenRegisterInfo.inc"
+    includes = [
+        "//contrib/libs/llvm16/lib/Target/AArch64",
+        "//contrib/libs/llvm16/include",
+        "//contrib/libs/llvm16/lib/Target",
+    ]
+}
+
+# for contrib/libs/llvm16/lib/Target/AArch64/Utils
+table_gen("GenAArch64GenSubtargetInfo") {
+    td = "//contrib/libs/llvm16/lib/Target/AArch64/AArch64.td"
+    flags = [ "-gen-subtarget" ]
+    out = "AArch64GenSubtargetInfo.inc"
+    includes = [
+        "//contrib/libs/llvm16/lib/Target/AArch64",
+        "//contrib/libs/llvm16/include",
+        "//contrib/libs/llvm16/lib/Target",
+    ]
+}
+
+# for contrib/libs/llvm16/lib/Target/AArch64/Utils
+table_gen("GenAArch64GenSystemOperands") {
+    td = "//contrib/libs/llvm16/lib/Target/AArch64/AArch64.td"
+    flags = [ "-gen-searchable-tables" ]
+    out = "AArch64GenSystemOperands.inc"
+    includes = [
+        "//contrib/libs/llvm16/lib/Target/AArch64",
+        "//contrib/libs/llvm16/include",
+        "//contrib/libs/llvm16/lib/Target",
+    ]
+}
+
 group("gen") {
     public_deps = [
         ":GenAArch64GenAsmMatcher",
@@ -150,6 +249,14 @@ group("gen") {
         ":GenAArch64GenPostLegalizeGILowering",
         ":GenAArch64GenPreLegalizeGICombiner",
         ":GenAArch64GenRegisterBank",
+        ":GenAArch64GenAsmWriter",
+        ":GenAArch64GenAsmWriter1",
+        ":GenAArch64GenDisassemblerTables",
+        ":GenAArch64GenInstrInfo",
+        ":GenAArch64GenMCCodeEmitter",
+        ":GenAArch64GenRegisterInfo",
+        ":GenAArch64GenSubtargetInfo",
+        ":GenAArch64GenSystemOperands",
     ]
 }
 
