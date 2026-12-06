@@ -5,6 +5,7 @@
 # Libraries are archives linked as they are, without -all_load or
 # --whole-archive: ya links whole only the GLOBAL sources, which the
 # generator puts in source_sets (their objects go to the link directly).
+# link.py sorts the archives as ya does: a library after its dependencies.
 
 toolchain("clang") {
   assert(clang_bin_path != "", "set clang_bin_path (the bin dir of clang) in args.gn")
@@ -86,11 +87,13 @@ toolchain("clang") {
     # programs go where ya puts them (output_dir of the generated targets)
     outfile = "{{output_dir}}/{{target_output_name}}{{output_extension}}"
     default_output_dir = "{{root_out_dir}}"
+    # link.py puts the archives in the order of ya (see there)
+    _link = "python3 " + rebase_path("//build/ya2gn/link.py", root_build_dir)
     if (current_os == "mac") {
-      command = "$ld $sysroot {{ldflags}} -o $outfile {{inputs}} {{solibs}} {{libs}} {{frameworks}}"
+      command = "$_link $ld $sysroot {{ldflags}} -o $outfile {{inputs}} {{solibs}} {{libs}} {{frameworks}}"
     } else {
       # archives in a group: the order of PEERDIR is not a link order
-      command = "$ld $sysroot {{ldflags}} -o $outfile -Wl,--start-group {{inputs}} {{solibs}} -Wl,--end-group {{libs}}"
+      command = "$_link $ld $sysroot {{ldflags}} -o $outfile -Wl,--start-group {{inputs}} {{solibs}} -Wl,--end-group {{libs}}"
     }
     description = "LINK $outfile"
     outputs = [ outfile ]

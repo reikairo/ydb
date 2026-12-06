@@ -223,6 +223,32 @@ RESOURCE_TOOLS = {
 _LANG_INCLUDE_RE = re.compile(r"\$\{?_([A-Z]+)__INCLUDE\}?")
 
 
+_CFG_NAME_RE = re.compile(r"@([A-Za-z0-9_]+)@|#cmakedefine(?:01)?[ \t]+([A-Za-z0-9_]+)")
+
+
+def _cfg_vars(args, lookup, root):
+    """$CFG_VARS of CONFIGURE_FILE, built into ymake: NAME=value of each
+    variable the template names (@NAME@, #cmakedefine[01] NAME) that the
+    module or the conf sets (`lookup`: the value or None), sorted, quotes and backslashes escaped as
+    build/scripts/configure_file.py reads them."""
+    k = next((i for i, a in enumerate(args) if a.endswith("build/scripts/configure_file.py")), None)
+    if k is None or k + 1 >= len(args) or not args[k + 1].startswith("$(SOURCE_ROOT)/"):
+        return
+    path = os.path.join(root, args[k + 1][len("$(SOURCE_ROOT)/"):])
+    try:
+        with open(path, encoding="utf-8", errors="surrogateescape") as f:
+            text = f.read()
+    except OSError:
+        return
+    names = sorted({a or b for a, b in _CFG_NAME_RE.findall(text)})
+    for n in names:
+        v = lookup(n)
+        if v is not None:
+            if len(v) >= 2 and v[0] == v[-1] == '"':
+                v = v[1:-1]
+            args.append("%s=%s" % (n, v.replace("\\", "#BACKSLASH#").replace('"', "#DOUBLE_QUOTE#")))
+
+
 def _input_ref_path(ref, root, moddir, srcdirs):
     """An input as $(SOURCE_ROOT)/x, or $(BUILD_ROOT)/x if a command makes it."""
     path = _input_path(ref, root, moddir, srcdirs)
@@ -249,6 +275,16 @@ def render_argv(words, main, root, moddir, srcdirs, from_srcs=False):
         ref = w.ref if w.ref is not None else w.text
         if w.has("input") and not w.has("tool") and not w.has("output") and ref and not ref.startswith("$"):
             inputs.setdefault(ref, _input_ref_path(ref, root, moddir, srcdirs))
+        elif w.has("output") and ref and not ref.startswith("$"):
+            # an argument naming an output (RUN_PROGRAM(... -o x.h OUT x.h))
+            inputs.setdefault(ref, _output_path(w, main, root, moddir, from_srcs))
+        elif w.has("tool") and ref and not ref.startswith("$"):
+            # a tool named in the arguments: --plugin=x=contrib/tools/p
+            # with TOOL contrib/tools/p
+            d = ref.rsplit("=", 1)[-1].strip('"')
+            if d.startswith(root.rstrip("/") + "/"):
+                d = d[len(root.rstrip("/")) + 1:]
+            inputs.setdefault(d, "$(TOOL:%s)" % d)
     segs = [{"args": [], "cwd": None, "stdout": None, "env": {}}]
     for w in words:
         if w.has("hide") or w.has("kv"):
@@ -283,6 +319,11 @@ def render_argv(words, main, root, moddir, srcdirs, from_srcs=False):
                 segs[-1]["cwd"] = "$(SOURCE_ROOT)"
             elif rendered:
                 segs[-1]["cwd"] = os.path.dirname(rendered)
+            elif t:
+                # CWD ${ARCADIA_BUILD_ROOT}/dir: a directory, as written
+                cwd = t.replace("${ARCADIA_BUILD_ROOT}", "$(BUILD_ROOT)").replace("$ARCADIA_BUILD_ROOT", "$(BUILD_ROOT)")
+                cwd = cwd.replace("${ARCADIA_ROOT}", "$(SOURCE_ROOT)").replace("$ARCADIA_ROOT", "$(SOURCE_ROOT)")
+                segs[-1]["cwd"] = cwd.replace(root.rstrip("/"), "$(SOURCE_ROOT)")
             continue
         if w.has("stdout"):
             segs[-1]["stdout"] = rendered
@@ -295,12 +336,18 @@ def render_argv(words, main, root, moddir, srcdirs, from_srcs=False):
             arg = t.replace(ref, rendered, 1) if ref in t else rendered
         else:
             arg = inputs.get(t, t)
+            if arg == t and "=" in t:
+                head, _, tail = t.rpartition("=")
+                if tail in inputs:
+                    arg = head + "=" + inputs[tail]
         for name, ph in RESOURCE_TOOLS.items():
             arg = arg.replace("${%s}" % name, ph).replace("$" + name, ph)
         arg = _LANG_INCLUDE_RE.sub(lambda m: "$(INCLUDE:%s)" % m.group(1).lower(), arg)
         arg = arg.replace(root.rstrip("/"), "$(SOURCE_ROOT)")
         if re.fullmatch(r"\$\{?[A-Za-z_][A-Za-z0-9_]*\}?", arg):
             continue    # a variable nobody set: empty, as in ymake
+        if len(arg) >= 2 and arg[0] == arg[-1] == "'":
+            arg = arg[1:-1]     # ymake drops single quotes ('-passes="..."' of LLVM_BC)
         segs[-1]["args"].append(arg)
     return [s for s in segs if s["args"]]
 
@@ -377,6 +424,16 @@ def build(ev, root):
                 rel = _root_rel(a, root, "")
                 if rel is not None and rel not in m.srcdirs:
                     m.srcdirs.append(rel)
+        elif name in ("EXTRALIBS", "PY_EXTRALIBS"):
+            # libraries of the final link: EXTRALIBS is PY_EXTRALIBS in
+            # modules (.ALIASES), build/plugins/extralibs.py adds -l to a
+            # name and appends to OBJADDE_LIB_GLOBAL, whose words the link
+            # command splits (EXTRALIBS("-framework CoreFoundation"))
+            for a in c.args:
+                lib = a.replace('"', "")
+                if not lib.startswith("-"):
+                    lib = "-l" + lib
+                m.flags.setdefault("EXTRALIBS", []).extend(lib.split())
         elif name in ("RECURSE", "RECURSE_FOR_TESTS"):
             m.recurse.extend(os.path.normpath(os.path.join(moddir, a)) for a in c.args)
         elif name not in _HANDLED and not c.op:
@@ -447,6 +504,9 @@ def build(ev, root):
         val = ev.vars.get(v)
         if val:
             m.flags[v] = split_flags(val)
+    for cmd in m.commands:
+        for seg in cmd.argv:
+            _cfg_vars(seg["args"], lambda n: ev.vars[n] if n in ev.vars else ev.evaluator.base(n, ev.scope), root)
     for v in MODEL_VARS:
         if v in ev.vars:
             m.vars[v] = ev.vars[v]
@@ -474,7 +534,7 @@ def build(ev, root):
 FLAG_ARG_OPTIONS = {
     "-Xclang", "-mllvm", "-Xlinker", "-Xpreprocessor", "-Xassembler",
     "-include", "-imacros", "-isystem", "-iquote", "-idirafter",
-    "-arch", "-target", "-x",
+    "-arch", "-target", "-x", "-framework", "-weak_framework",
 }
 FLAG_ARG_SEP = "\x1f"
 

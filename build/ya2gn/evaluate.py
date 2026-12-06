@@ -362,8 +362,18 @@ class Evaluator:
         cached = scope.conf_cache.get(name)
         if cached is not None and cached[0] == scope.gen:
             return cached[1]
-        val = self.conf.overrides.get(name, self.conf.platform.get(name, ""))
-        for op in self.conf.ops.get(name, ()):
+        # as ymake orders them (the ya graph: CFLAGS of the target is the
+        # unconditional +=, then the -DCFLAGS value, then the += under when):
+        # the assignments without conditions, the -D value, then those
+        # under conditions that hold, each in the order of the conf
+        overridden = name in self.conf.overrides
+        val = "" if overridden else self.conf.platform.get(name, "")
+        ops = self.conf.ops.get(name, ())
+        plain = [op for op in ops if not op.conds]
+        under = [op for op in ops if op.conds]
+        if overridden:
+            plain = plain + [_Op("+=", self.conf.overrides[name], ())]
+        for op in plain + under:
             if op.conds and not self.conds_hold(op.conds, scope, stack + (name,)):
                 continue
             if op.op == "+=":

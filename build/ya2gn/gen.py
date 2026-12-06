@@ -22,8 +22,10 @@ directory, the others <dir>_<variant>):
     commands    an action per command of a module (run_cmd.py runs it),
                 which the targets reading its outputs depend on
 
-The flags every module of a platform has are config("compile") of
-//build/ya2gn/gn. The -D flags of the build are the [flags] of the ya.conf
+The flags every module of a platform starts its flag list with are
+config("compile") of //build/ya2gn/gn, those it ends it with
+config("compile_tail"); the middle is the module's (the order counts).
+A program links its archives in ya's order (link.py, <name>.link_order). The -D flags of the build are the [flags] of the ya.conf
 files of the tree (evaluate.overrides).
 
 Usage: gen.py ROOT OUT DIR...   (writes OUT/<dir>/BUILD.gn)
@@ -49,6 +51,7 @@ COMPILED = {"c", "cc", "cpp", "cxx", "C", "m", "mm", "S", "s",
             "o"}   # objects of RESOURCE (GLOBAL): GN links .o sources as they are
 HEADERS = {"h", "hh", "hpp", "inc", "ipp"}
 COMPILE_CONFIG = "//build/ya2gn/gn:compile"
+COMPILE_TAIL = "//build/ya2gn/gn:compile_tail"
 TYPES = {"Library": "static_library", "Program": "executable"}
 
 
@@ -84,12 +87,37 @@ def root_defs(body, indent="  "):
     return "".join("%s%s = %s\n" % (indent, var, expr) for _, var, expr in ROOT_VARS if "$" + var in body)
 
 
+def _common_head(lists):
+    """The longest list every list of `lists` starts with."""
+    if not lists:
+        return []
+    n = min(len(l) for l in lists)
+    first = lists[0]
+    for i in range(n):
+        if any(l[i] != first[i] for l in lists):
+            return first[:i]
+    return first[:n]
+
+
+def add_lang_flags(target, cpp, c):
+    """Adds the C++ flags `cpp` and the C flags `c` to `target`: a flag of
+    both is cflags, a flag of one language is cflags_cc or cflags_c."""
+    for f in cpp:
+        add_flag(target, "cflags" if f in c else "cflags_cc", f)
+    for f in c:
+        if f not in cpp:
+            add_flag(target, "cflags_c", f)
+
+
 def add_flag(target, attr, f):
     if model.UNSET_RE.search(f):
         return      # a reference to a variable nobody set
     # defines apply to C and C++; a -D of one language stays a flag of it
     if f.startswith("-D") and attr == "cflags":
         target.add("defines", [gn_flag(f[2:])])
+    elif attr == "ldflags" and f.startswith("-framework" + model.FLAG_ARG_SEP):
+        # GN deduplicates frameworks itself and keeps "-framework X" whole
+        target.add("frameworks", [gn_string(f.split(model.FLAG_ARG_SEP, 1)[1] + ".framework")])
     else:
         target.add(attr, [gn_flag(f)])
 
@@ -163,15 +191,19 @@ class Generator:
                 seen.add(key)
                 self.reached[m.path][p].append(m)
                 todo.extend(g.deps(m))
-        # per platform, the compile flags every module reached has
+        # per platform and language, the compile flags every module reached
+        # starts and ends its list with: (head, tail). The order of the flags
+        # counts (-Wextra after -Wno-X turns X on again), so only a common
+        # head and tail go to the shared configs, the middle stays the module's
         self.common = {}
         for p in PLATFORMS:
             ms = [m for per in self.reached.values() for m in per.get(p, [])]
             got = {}
             for lang in ("cpp", "c"):
-                sets = [set(m.compile.get(lang, [])) for m in ms]
-                every = set.intersection(*sets) if sets else set()
-                got[lang] = [f for f in (ms[0].compile.get(lang, []) if ms else []) if f in every]
+                lists = [m.compile.get(lang, []) for m in ms]
+                head = _common_head(lists)
+                tail = _common_head([l[len(head):][::-1] for l in lists])[::-1]
+                got[lang] = (head, tail)
             self.common[p] = got
         for p in PLATFORMS:
             for per in self.reached.values():
@@ -209,8 +241,13 @@ class Generator:
         own, ONE_LEVEL of the direct peers, GLOBAL of all peers."""
         if lang == "c":
             return self.c_includes(m)
-        own = [check_flags.norm_dir(d, self.root) for d, scope, l in m.addincl if l.lower() == lang]
-        out = list(own)
+        # every include list of ymake starts with the roots (-I=$(BUILD_ROOT)
+        # -I=$(SOURCE_ROOT) of protoc, -I $(BUILD_ROOT) -I $(SOURCE_ROOT) of flatc)
+        out = ["$(BUILD_ROOT)", "$(SOURCE_ROOT)"]
+        for d, scope, l in m.addincl:
+            d = check_flags.norm_dir(d, self.root)
+            if l.lower() == lang and d not in out:
+                out.append(d)
         for d in self._lang_global(m, lang, ()):
             if d not in out:
                 out.append(d)
@@ -313,7 +350,12 @@ class Generator:
                     lang = mi.group(1)
                     if lang not in includes:
                         includes[lang] = self.lang_includes(m, lang)
-                    args.extend(x.replace(mi.group(0), d) for d in includes[lang])
+                    pre, post = x[:mi.start()], x[mi.end():]
+                    for d in includes[lang]:
+                        if pre.endswith(" "):     # ${pre=-I :_FLATC__INCLUDE}: two words
+                            args.extend([pre.strip(), d + post])
+                        else:
+                            args.append(pre + d + post)
                     continue
                 args.append(x)
             if args and args[0] in ("clang", "clang++"):
@@ -325,6 +367,13 @@ class Generator:
                          if f not in args and not model.UNSET_RE.search(f)]
                 args[1:1] = extra
             cmds.append(dict(seg, args=args))
+        if includes or any(s["args"] and (s["args"][0] in ("clang", "clang++")
+                                         or any(x.endswith("clang_wrapper.py") for x in s["args"]))
+                           for s in cmds):
+            # a command compiling with the include list of the module reads
+            # the headers its peers generate (.pb.h...): it runs after the
+            # peers, as the compilations of the module's own targets do
+            a.add("deps", [self.label(p) for p in g.peers(m) if p is not m])
         spec = json.dumps({"outputs": c.outputs, "cmds": cmds}, sort_keys=True)
         a.attrs["args"] = ['"--source-root"', 'rebase_path("//")',
                            '"--build-root"', "rebase_path(root_gen_dir)",
@@ -345,24 +394,23 @@ class Generator:
                 ms = self.graphs[p].models(os.path.normpath(d))
                 if ms and self.label(ms[0]) not in roots:
                     roots.append(self.label(ms[0]))
-        by = {}
-        for p in PLATFORMS:
-            t = Target("config", "compile")
-            cpp, c = self.common[p]["cpp"], self.common[p]["c"]
-            for f in cpp:
-                add_flag(t, "cflags" if f in c else "cflags_cc", f)
-            for f in c:
-                if f not in cpp:
-                    add_flag(t, "cflags_c", f)
-            by[p] = t
-        body = merge(by)
+        bodies = []
+        for part in (0, 1):
+            by = {}
+            for p in PLATFORMS:
+                t = Target("config", "compile")
+                add_lang_flags(t, self.common[p]["cpp"][part], self.common[p]["c"][part])
+                by[p] = t
+            bodies.append(merge(by))
+        head, tail = bodies
         return ("# Generated by build/ya2gn/gen.py from the ymake conf; do not edit.\n\n"
                 'group("all") {\n%s}\n\n' % _list("deps", "=", roots, "  ")
                 # ymake starts the include list of every module with the build
                 # and the source roots (the -I$(BUILD_ROOT) -I$(SOURCE_ROOT)
                 # of every compilation in the ya graph)
                 + 'config("compile") {\n  include_dirs = [\n    "$root_gen_dir",\n    "//",\n  ]\n%s%s}\n'
-                % (root_defs(body), body))
+                % (root_defs(head), head)
+                + '\nconfig("compile_tail") {\n%s%s}\n' % (root_defs(tail), tail))
 
     def name(self, m):
         base = os.path.basename(m.path) or "root"
@@ -376,6 +424,28 @@ class Generator:
         if n == os.path.basename(m.path):
             return "//" + m.path
         return "//%s:%s" % (m.path, n)
+
+    def link_order(self, m):
+        """The directories of the libraries program m links, in ya's order:
+        a library after the libraries it depends on (a post-order walk of
+        the PEERDIRs; checked against the ya graph: no library comes before
+        one it depends on)."""
+        g = self.graphs[m.platform]
+        out, seen = [], set()
+        todo = [(m, iter(g.peers(m)))]
+        seen.add((m.path, m.module))
+        while todo:
+            x, it = todo[-1]
+            p = next(it, None)
+            if p is None:
+                todo.pop()
+                if x is not m and x.node_type == "Library" and x.path not in out:
+                    out.append(x.path)
+                continue
+            if (p.path, p.module) not in seen:
+                seen.add((p.path, p.module))
+                todo.append((p, iter(g.peers(p))))
+        return out
 
     def targets(self, m):
         """The targets and configs of module m on its platform."""
@@ -392,21 +462,22 @@ class Generator:
             {"global": glob, "one_level": one}.get(scope, local).add("include_dirs", [path])
         # the compile flags of the conf: what every module of the platform has
         # goes to the toolchain config (common_config), the rest here
-        common = self.common.get(m.platform, {})
-        cpp = [f for f in m.compile.get("cpp", []) if f not in common.get("cpp", ())]
-        c = [f for f in m.compile.get("c", []) if f not in common.get("c", ())]
-        for f in cpp:
-            add_flag(local, "cflags" if f in c else "cflags_cc", f)
-        for f in c:
-            if f not in cpp:
-                add_flag(local, "cflags_c", f)
-        for f in m.flags.get("LDFLAGS", []):
-            add_flag(local, "ldflags", f)
+        common = self.common[m.platform]
+        mid = {}
+        for lang in ("cpp", "c"):
+            head, tail = common[lang]
+            got = m.compile.get(lang, [])
+            mid[lang] = got[len(head):len(got) - len(tail)]
+        add_lang_flags(local, mid["cpp"], mid["c"])
+        # LDFLAGS(...) is SET_APPEND(LDFLAGS_GLOBAL ...): the flags go to the
+        # final link of every program the library is in
         for var, attr in (("USER_CFLAGS_GLOBAL", "cflags"), ("USER_CXXFLAGS_GLOBAL", "cflags_cc"),
-                          ("USER_CONLYFLAGS_GLOBAL", "cflags_c"), ("LDFLAGS_GLOBAL", "ldflags")):
-            for f in m.flags.get(var, []):
+                          ("USER_CONLYFLAGS_GLOBAL", "cflags_c"), ("LDFLAGS", "ldflags"),
+                          ("LDFLAGS_GLOBAL", "ldflags")):
+            for f in model.join_flag_args(m.flags.get(var, [])):
                 add_flag(glob, attr, f)
-        glob.add("ldflags", [gn_string(f) for f in m.flags.get("EXTRALIBS", [])])
+        for f in model.join_flag_args(m.flags.get("EXTRALIBS", [])):
+            add_flag(glob, "ldflags", f)
         configs = [c for c in (local, one, glob)]
         peer_one = ["//%s:%s__one_level" % (p.path, self.name(p)) for p in g.peers(m) if p is not m]
         own = [":" + c.name for c in configs]
@@ -427,15 +498,22 @@ class Generator:
             else:
                 groups.setdefault((s.is_global, tuple(s.flags)), []).append(gn_path(s.path))
         subs = []
+        file_configs = []
         for k, ((is_global, flags), paths) in enumerate(groups.items()):
             sub = Target("source_set", "%s__%s" % (name, "whole" if is_global and not flags else "f%d" % k))
             sub.add("sources", paths)
-            sub.add("configs", [COMPILE_CONFIG] + own + peer_one)
+            # the flags of the files come last, as in ya's command (the own
+            # flags of a target would come before those of its configs)
+            fl = Target("config", sub.name + "_flags")
             for f in flags:
                 if f.startswith("-D"):
-                    sub.add("defines", [gn_string(f[2:])])
+                    fl.add("defines", [gn_string(f[2:])])
                 else:
-                    sub.add("cflags", [gn_string(f)])
+                    fl.add("cflags", [gn_string(f)])
+            sub.add("configs", [COMPILE_CONFIG] + own + peer_one + [COMPILE_TAIL])
+            if flags:
+                sub.add("configs", [":" + fl.name])
+                file_configs.append(fl)
             sub.add("deps", deps)
             subs.append(sub)
         acts = [self.action(m, n, c) for n, c in self.actions(m)]
@@ -453,7 +531,7 @@ class Generator:
         # GLOBAL: public_configs, carried up by the public_deps of the peers
         # (and only by them: the tools of the actions are plain deps);
         # ONE_LEVEL: the module and the modules that peer it directly
-        main.add("configs", [COMPILE_CONFIG, ":" + local.name, ":" + one.name] + peer_one)
+        main.add("configs", [COMPILE_CONFIG, ":" + local.name, ":" + one.name] + peer_one + [COMPILE_TAIL])
         main.add("public_configs", [":" + glob.name])
         # the actions are public: the headers they make are included by the
         # modules that depend on this one
@@ -465,7 +543,17 @@ class Generator:
             # path the commands run it by
             main.attrs["output_dir"] = ['"$root_gen_dir/%s"' % m.path]
             main.attrs["output_name"] = [gn_string(m.name or os.path.basename(m.path))]
+            # the order of the archives on the link line, as ya's (link.py)
+            # (the first line names the program)
+            order = Target("generated_file", name + "__link_order")
+            path = '"$target_out_dir/%s.link_order"' % name
+            order.attrs["outputs"] = [path]
+            order.attrs["contents"] = [gn_string(d) for d in ["# " + m.path] + self.link_order(m)]
+            main.add("ldflags", ['"--ya-link-order=" + rebase_path(%s, root_build_dir)' % path])
+            main.add("deps", [":" + order.name])
+            acts.append(order)
         out.extend(configs)
+        out.extend(file_configs)
         out.append(main)
         out.extend(subs)
         out.extend(acts)
@@ -534,6 +622,9 @@ def merge(by):
             if len(groups) == 1 and len(next(iter(groups.values()))) == len(platforms):
                 lines.append(_list(a, "=", list(next(iter(groups))), "  "))
             else:
+                if a == "contents":
+                    # generated_file wants contents on every platform
+                    lines.append(_list(a, "=", [], "  "))
                 for val, ps in groups.items():
                     conds.setdefault(platform_cond(ps), []).append((a, "=", list(val)))
             continue
@@ -565,7 +656,7 @@ def merge(by):
 
 LABEL_ATTRS = {"deps", "public_deps", "configs", "public_configs", "all_dependent_configs"}
 SCALARS = {"script", "output_dir", "output_name"}
-ORDERED = SCALARS | {"args"}
+ORDERED = SCALARS | {"args", "contents", "outputs"}
 
 
 def _list(attr, op, items, indent):
