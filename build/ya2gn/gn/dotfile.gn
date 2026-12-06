@@ -1,0 +1,7 @@
+# gn gen --dotfile=build/ya2gn/gn/dotfile.gn --root=. out/ya2gn
+# The root target is the generated group of build/ya2gn/gn/BUILD.gn, not
+# //BUILD.gn.
+
+buildconfig = "//build/ya2gn/gn/BUILDCONFIG.gn"
+root = "//build/ya2gn/gn:all"
+script_executable = "python3"

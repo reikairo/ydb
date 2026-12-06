@@ -1,0 +1,36 @@
+# The build config of the GN build ya2gn generates (build/ya2gn/gen.py).
+# Everything a target needs -- sources, deps, include dirs, flags -- is in
+# the generated BUILD.gn files; there are no default configs or deps here.
+# The compile flags of the conf every module has are config("compile") of
+# //build/ya2gn/gn (generated), the generated targets name it themselves.
+
+declare_args() {
+  # the bin dir of clang and lld: by default the clang ya make uses, if ya
+  # has fetched it (see //build/gn/scripts/find_ya_clang.py)
+  clang_bin_path = exec_script("//build/gn/scripts/find_ya_clang.py",
+                               [ rebase_path("//") ],
+                               "trim string")
+
+  # macOS: the SDK to compile and link against
+  mac_sdk_path = "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk"
+
+  # linux: the sysroot, "" for the system one
+  linux_sysroot = ""
+}
+
+if (target_os == "") {
+  target_os = host_os
+}
+if (target_cpu == "") {
+  target_cpu = host_cpu
+}
+if (current_os == "") {
+  current_os = target_os
+}
+if (current_cpu == "") {
+  current_cpu = target_cpu
+}
+
+# a native build: the tools the commands run are built by the same toolchain
+set_default_toolchain("//build/ya2gn/gn/toolchain:clang")
+host_toolchain = "//build/ya2gn/gn/toolchain:clang"

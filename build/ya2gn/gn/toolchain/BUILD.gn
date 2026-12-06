@@ -1,0 +1,100 @@
+# The clang toolchain of the ya2gn build. The flags of the conf come with
+# the targets (config "compile" and the configs of each module); here only
+# what ya takes from its resources (the sysroot) and the tools.
+#
+# Libraries are archives linked as they are, without -all_load or
+# --whole-archive: ya links whole only the GLOBAL sources, which the
+# generator puts in source_sets (their objects go to the link directly).
+
+toolchain("clang") {
+  assert(clang_bin_path != "", "set clang_bin_path (the bin dir of clang) in args.gn")
+  cc = "$clang_bin_path/clang"
+  cxx = "$clang_bin_path/clang++"
+  ar = "$clang_bin_path/llvm-ar"
+
+  if (current_os == "mac") {
+    sysroot = "--sysroot=$mac_sdk_path -isysroot $mac_sdk_path"
+    if (current_cpu == "arm64") {
+      _target = "--target=arm64-apple-macos11"
+    } else {
+      _target = "--target=x86_64-apple-darwin14"
+    }
+    ld = "$cxx $_target -mmacosx-version-min=11.0 -fuse-ld=lld --ld-path=$clang_bin_path/ld64.lld"
+    _ar_format = "darwin"
+  } else {
+    sysroot = ""
+    if (linux_sysroot != "") {
+      sysroot = "--sysroot=$linux_sysroot"
+    }
+    if (current_cpu == "arm64") {
+      _target = "--target=aarch64-linux-gnu"
+    } else {
+      _target = "--target=x86_64-linux-gnu"
+    }
+    ld = "$cxx $_target -fuse-ld=lld --ld-path=$clang_bin_path/ld.lld"
+    _ar_format = "gnu"
+  }
+
+  tool("stamp") {
+    command = "touch {{output}}"
+    description = "STAMP {{output}}"
+  }
+
+  tool("copy") {
+    command = "ln -f {{source}} {{output}} 2>/dev/null || (rm -rf {{output}} && cp -af {{source}} {{output}})"
+    description = "COPY {{source}} {{output}}"
+  }
+
+  # .S and .s: ya compiles them with the C flags
+  tool("asm") {
+    depfile = "{{output}}.d"
+    command = "$cc $sysroot -MD -MF $depfile {{defines}} {{include_dirs}} {{cflags}} {{cflags_c}} {{asmflags}} -c {{source}} -o {{output}}"
+    depsformat = "gcc"
+    description = "ASM {{output}}"
+    outputs = [ "{{source_out_dir}}/{{target_output_name}}.{{source_file_part}}.o" ]
+  }
+
+  tool("cc") {
+    depfile = "{{output}}.d"
+    command = "$cc $sysroot -MD -MF $depfile {{defines}} {{include_dirs}} {{cflags}} {{cflags_c}} -c {{source}} -o {{output}}"
+    depsformat = "gcc"
+    description = "CC {{output}}"
+    outputs = [ "{{source_out_dir}}/{{target_output_name}}.{{source_file_part}}.o" ]
+  }
+
+  tool("cxx") {
+    depfile = "{{output}}.d"
+    command = "$cxx $sysroot -MD -MF $depfile {{defines}} {{include_dirs}} {{cflags}} {{cflags_cc}} -c {{source}} -o {{output}}"
+    depsformat = "gcc"
+    description = "CXX {{output}}"
+    outputs = [ "{{source_out_dir}}/{{target_output_name}}.{{source_file_part}}.o" ]
+  }
+
+  tool("objcxx") {
+    depfile = "{{output}}.d"
+    command = "$cxx $sysroot -MD -MF $depfile {{defines}} {{include_dirs}} {{cflags}} {{cflags_objcc}} -c {{source}} -o {{output}}"
+    depsformat = "gcc"
+    description = "OBJCXX {{output}}"
+    outputs = [ "{{source_out_dir}}/{{target_output_name}}.{{source_file_part}}.o" ]
+  }
+
+  tool("alink") {
+    command = "rm -f {{output}} && $ar --format=$_ar_format rcs {{output}} {{inputs}}"
+    description = "AR {{output}}"
+    outputs = [ "{{target_out_dir}}/{{target_output_name}}{{output_extension}}" ]
+    default_output_extension = ".a"
+    output_prefix = "lib"
+  }
+
+  tool("link") {
+    outfile = "{{root_out_dir}}/{{target_output_name}}{{output_extension}}"
+    if (current_os == "mac") {
+      command = "$ld $sysroot {{ldflags}} -o $outfile {{inputs}} {{solibs}} {{libs}} {{frameworks}}"
+    } else {
+      # archives in a group: the order of PEERDIR is not a link order
+      command = "$ld $sysroot {{ldflags}} -o $outfile -Wl,--start-group {{inputs}} {{solibs}} -Wl,--end-group {{libs}}"
+    }
+    description = "LINK $outfile"
+    outputs = [ outfile ]
+  }
+}
