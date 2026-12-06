@@ -28,24 +28,29 @@ def main():
     unknown = collections.Counter()
     unknown_where = {}
     cond_unset = collections.Counter()
+    modules = collections.Counter()
     conf_cache = {}
     for plat in evaluate.PLATFORMS:
         conf = confeval.Conf(root, evaluate.PLATFORMS[plat], conf_cache, evaluate.OVERRIDES)
         ev = evaluate.Evaluator(root, plat, cache, conf)
         for f in files:
             try:
-                r = ev.run(f)
+                rs = ev.run_all(f)
             except (evaluate.EvalError, yamake.ParseError, OSError) as e:
                 errors.append("%s [%s]: %s" % (f, plat, e))
                 continue
-            for u in r.unknown:
-                unknown[u] += 1
-                unknown_where.setdefault(u, f)
-            for c in r.cond_unset:
-                cond_unset[c] += 1
+            for r in rs:
+                modules[r.module or "-"] += 1
+                for u in r.unknown:
+                    unknown[u] += 1
+                    unknown_where.setdefault(u, f)
+                for c in r.cond_unset:
+                    cond_unset[c] += 1
     for e in sorted(set(errors))[:40]:
         print("ERROR", e)
     print("files %d x %d platforms, errors %d" % (len(files), len(evaluate.PLATFORMS), len(errors)))
+    print("modules (evaluations over all platforms, multimodule variants apart):")
+    print("  " + " ".join("%s:%d" % kv for kv in modules.most_common(60)))
     print("unexpanded variables:")
     for k, v in unknown.most_common(40):
         print("  %6d %-32s %s" % (v, k, unknown_where[k]))

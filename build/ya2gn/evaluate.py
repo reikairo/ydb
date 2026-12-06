@@ -101,9 +101,42 @@ class Evaluated:
     calls: list = field(default_factory=list)
     vars: dict = field(default_factory=dict)
     unknown: set = field(default_factory=set)   # variables read but never set
+    module: str = ""                # the conf module (a variant for a multimodule)
+    module_args: list = field(default_factory=list)
+    multimodule: str = ""           # the multimodule of the ya.make, if any
+    variants: list = field(default_factory=list)    # its variants
+    props: dict = field(default_factory=dict)  # .NAME of the module chain -> [value], base first
 
 
 _VAR_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)")
+
+_self_ref_cache = {}
+
+
+def _self_ref(name):
+    r = _self_ref_cache.get(name)
+    if r is None:
+        r = re.compile(r"\$\{%s\}|\$%s(?![A-Za-z0-9_])" % (name, name))
+        _self_ref_cache[name] = r
+    return r
+
+
+@dataclass
+class _Op:
+    """An assignment to a module variable."""
+    op: str             # '=' or '+='
+    raw: str            # as written, the macro parameters substituted
+    conds: tuple = ()   # (_Cond...) all of which must hold
+
+
+@dataclass
+class _Cond:
+    kind: str           # 'when' or 'select'
+    text: str           # the condition, or the select expression
+    frame: dict         # the macro parameters it sees
+    expect: bool = True     # when: the value the condition must have
+    labels: tuple = None    # select: the labels of the case, None for default
+    all_labels: tuple = ()  # select: the labels of all cases
 
 
 class Evaluator:
@@ -134,24 +167,75 @@ class Evaluator:
 
     # -- variables ------------------------------------------------------
 
-    def expand(self, text, scope):
+    def expand(self, text, scope, stack=()):
         def sub(m):
             name = m.group(1) or m.group(2)
             if name in scope.vars:
-                return scope.vars[name]
+                return self.var_value(name, scope, stack)
             got = self.base(name)
             if got is not None:
                 return got
             if name in scope.builtin:
                 return scope.builtin[name]
-            scope.unknown.add(name)
+            if not stack:
+                scope.unknown.add(name)
             return m.group(0)
         return _VAR_RE.sub(sub, text)
 
+    def var_value(self, name, scope, stack=()):
+        """A module variable, expanded. A variable is the list of its
+        assignments (_Op); they are applied when it is read, as ymake does:
+        a value set in a conf body is kept as written, and an assignment under
+        `when` or `select` counts if its conditions hold at the time of
+        reading."""
+        if name in stack:
+            return ""
+        stack = stack + (name,)
+        if self.conf is not None:
+            val = self.conf.raw.get(name, "")
+        else:
+            val = self.platform.get(name, "")
+        for op in scope.vars[name]:
+            if op.conds and not self.conds_hold(op.conds, scope, stack):
+                continue
+            if op.op == "+=":
+                val = (val + " " + op.raw).strip() if val else op.raw
+            else:
+                val = _self_ref(name).sub(lambda m, v=val: v, op.raw)
+        return self.expand(val, scope, stack)
+
     def lookup(self, name, scope):
         if name in scope.vars:
-            return scope.vars[name]
+            return self.var_value(name, scope)
         return self.base(name)
+
+    def assign(self, scope, name, op, raw, conds=()):
+        ops = scope.vars.setdefault(name, [])
+        if op == "=" and not conds:
+            del ops[:]
+            # the previous value of X = $X ... is resolved now
+            if _self_ref(name).search(raw):
+                raw = _self_ref(name).sub(lambda m: self.lookup(name, scope) or "", raw)
+        ops.append(_Op(op, raw, conds))
+
+    def conds_hold(self, conds, scope, stack=()):
+        for c in conds:
+            lookup = self.frame_lookup(c.frame, scope, stack)
+            if c.kind == "when":
+                def ex(v, lookup=lookup):
+                    if v[0] == "var":
+                        return " ".join(lookup(v[1]) or [])
+                    return macros.expand(v[1], lookup)
+                if confeval.eval_cond(confeval.parse_cond(c.text), ex) != c.expect:
+                    return False
+            else:
+                got = macros.expand(c.text, lookup)
+                if c.labels is None:
+                    if got in c.all_labels:
+                        return False
+                elif got not in c.labels:
+                    return False
+        return True
 
     # -- conditions -----------------------------------------------------
 
@@ -223,13 +307,27 @@ class Evaluator:
 
     # -- statements -----------------------------------------------------
 
-    def run(self, rel):
-        """Evaluates the ya.make `rel` (relative to the root)."""
+    def run(self, rel, variant=None):
+        """Evaluates the ya.make `rel` (relative to the root); `variant` is
+        the submodule to evaluate if its module is a multimodule (without it
+        the module body of a multimodule is not evaluated)."""
         scope = _Scope(rel, self)
+        scope.variant = variant
         self.block(self.parsed(rel).body, rel, scope)
-        ev = Evaluated(rel, self.platform_name, scope.calls, scope.vars, scope.unknown)
+        self.module_end(rel, 0, scope)
+        values = {n: self.var_value(n, scope) for n in scope.vars}
+        ev = Evaluated(rel, self.platform_name, scope.calls, values, scope.unknown,
+                       scope.module, scope.module_args, scope.multimodule, scope.variants,
+                       scope.props)
         ev.cond_unset = scope.cond_unset
         return ev
+
+    def run_all(self, rel):
+        """[Evaluated]: one, or one per variant of a multimodule."""
+        first = self.run(rel)
+        if not first.multimodule:
+            return [first]
+        return [self.run(rel, v) for v in first.variants]
 
     def block(self, body, path, scope):
         for st in body:
@@ -254,23 +352,28 @@ class Evaluator:
             return
         if name == "SET":
             if args:
-                scope.vars[args[0]] = " ".join(args[1:])
+                self.assign(scope, args[0], "=", " ".join(args[1:]))
         elif name == "SET_APPEND":
             if args:
-                old = self.lookup(args[0], scope) or ""
-                scope.vars[args[0]] = (old + " " + " ".join(args[1:])).strip()
+                self.assign(scope, args[0], "+=", " ".join(args[1:]))
         elif name == "DEFAULT":
             if args and self.lookup(args[0], scope) is None:
-                scope.vars[args[0]] = " ".join(args[1:])
+                self.assign(scope, args[0], "=", " ".join(args[1:]))
         elif name == "ENABLE":
             for a in args:
-                scope.vars[a] = "yes"
+                self.assign(scope, a, "=", "yes")
         elif name == "DISABLE":
             for a in args:
-                scope.vars[a] = "no"
+                self.assign(scope, a, "=", "no")
         ec = ECall(name, args, path, line, via)
         scope.calls.append(ec)
-        if self.conf is not None and name not in LEAVES and name in self.conf.macros:
+        if name == "END":
+            self.module_end(path, line, scope)
+        if self.conf is not None and name not in self.conf.macros and (
+                name in self.conf.multimodules
+                or (name in self.conf.modules and name not in self.conf.submodules)):
+            self.module_start(name, args, path, line, scope, ec)
+        elif self.conf is not None and name not in LEAVES and name in self.conf.macros:
             m = self.pick(name, args)
             if m is not None and m.body:
                 if len(via) >= 40 or name in via:
@@ -278,6 +381,79 @@ class Evaluator:
                 ec.expanded = True
                 frame = macros.bind(macros.parse_params(m.params), args)
                 self.macro_body(m.body, frame, path, line, scope, via + (name,))
+
+    # -- conf modules ---------------------------------------------------
+
+    def module_start(self, name, args, path, line, scope, ec):
+        """A module call (LIBRARY(), PROGRAM(name)...): the bodies of the
+        module and its bases, the base first. Properties (.CMD, .GLOBAL,
+        .NODE_TYPE...) are collected; what is under `when` and `select`
+        counts as it is read (assignments) or at END() (calls), because the
+        conditions read what the ya.make sets after the module call
+        (ALLOCATOR, PEERDIRs...)."""
+        if scope.module:
+            raise EvalError("%s:%d: second module %s after %s" % (path, line, name, scope.module))
+        if name in self.conf.multimodules:
+            scope.multimodule = name
+            scope.variants = [m.name for m in self.conf.multimodules[name].body
+                              if isinstance(m, yaconf.Module)]
+            if scope.variant is None:
+                return
+            if scope.variant not in scope.variants:
+                raise EvalError("%s: %s is not a variant of %s" % (path, scope.variant, name))
+            name = scope.variant
+        scope.module = name
+        scope.module_args = list(args)
+        ec.expanded = True
+        chain = self.conf.module_chain(name)
+        for m in chain:
+            for it in m.body:
+                if isinstance(it, yaconf.Assign) and it.name.startswith("."):
+                    scope.props.setdefault(it.name, []).append(it.value)
+        self.module_names(name, args, scope)
+        for m in chain:
+            for it in m.body:
+                if not (isinstance(it, yaconf.Assign) and it.name.startswith(".")):
+                    self.macro_body([it], {}, path, line, scope, (m.name,))
+
+    def module_names(self, name, args, scope):
+        """The variables ymake itself gives a module: REALPRJNAME (the name
+        from the arguments, else by .DEFAULT_NAME_GENERATOR of the module
+        chain) and UNITTEST_DIR (UNITTEST_FOR(path))."""
+        parser = (scope.props.get(".ARGS_PARSER") or ["Base"])[-1]
+        gen = (scope.props.get(".DEFAULT_NAME_GENERATOR") or ["DirName"])[-1]
+        moddir = scope.builtin["MODDIR"]
+        parts = [p for p in moddir.split("/") if p]
+        if args and parser in ("Base", "DLL") and name != "UNITTEST_FOR":
+            realname = args[0]
+        elif gen == "FullPath":
+            realname = "-".join(parts)
+        elif gen == "TwoDirNames":
+            realname = "-".join(parts[-2:])
+        elif gen == "ThreeDirNames":
+            realname = "-".join(parts[-3:])
+        else:
+            realname = parts[-1] if parts else ""
+        self.assign(scope, "REALPRJNAME", "=", realname)
+        if name == "UNITTEST_FOR" and args:
+            self.assign(scope, "UNITTEST_DIR", "=", args[0])
+
+    def module_end(self, path, line, scope):
+        """END() or the end of the file: the conditional calls whose
+        conditions hold now are made, and the conditional assignments that
+        count are reported as calls."""
+        while scope.deferred or scope.cond_assigns:
+            deferred, scope.deferred = scope.deferred, []
+            for it, frame, conds, cpath, cline, via in deferred:
+                if self.conds_hold(conds, scope):
+                    self.invoke(it.name, self.frame_args(it.args, frame, scope), cpath, cline,
+                                scope, via)
+            assigns, scope.cond_assigns = scope.cond_assigns, []
+            for name, op, raw, conds, frame, cpath, cline, via in assigns:
+                if self.conds_hold(conds, scope):
+                    text = macros.expand(raw, self.frame_lookup(frame, scope), None,
+                                         self.inline_call(scope))
+                    scope.calls.append(ECall(name, text.split(), cpath, cline, via, op))
 
     # -- conf macros ----------------------------------------------------
 
@@ -293,12 +469,12 @@ class Evaluator:
                 return m
         return generic
 
-    def frame_lookup(self, frame, scope, record=True):
+    def frame_lookup(self, frame, scope, stack=()):
         def lookup(name):
             if name in frame:
                 return frame[name]
             if name in scope.vars:
-                return scope.vars[name].split()
+                return self.var_value(name, scope, stack).split()
             got = self.base(name)
             if got is not None:
                 return got.split()
@@ -339,49 +515,50 @@ class Evaluator:
                 out.extend(text.split())
         return out
 
-    def macro_body(self, items, frame, path, line, scope, via):
+    def macro_body(self, items, frame, path, line, scope, via, conds=()):
+        """The items of a macro or module body. Under `when` and `select`
+        (`conds` not empty) nothing is decided now: assignments become
+        conditional and calls wait for END()."""
         lookup = self.frame_lookup(frame, scope)
         for it in items:
             if isinstance(it, yaconf.ConfCall):
-                self.invoke(it.name, self.frame_args(it.args, frame, scope), path, line, scope, via)
+                if conds:
+                    scope.deferred.append((it, frame, conds, path, line, via))
+                else:
+                    self.invoke(it.name, self.frame_args(it.args, frame, scope), path, line,
+                                scope, via)
             elif isinstance(it, yaconf.Assign):
+                # kept as written but for the macro parameters
+                raw = macros.expand(it.value, lambda n: frame.get(n))
                 if it.name.startswith("."):
-                    # a property (.CMD, .SEM, .PEERDIR...): only the parameters
-                    # are substituted
-                    text = macros.expand(it.value, lambda n: frame.get(n))
-                    scope.calls.append(ECall(it.name, [text], path, line, via, it.op))
+                    # a property (.CMD, .SEM, .PEERDIR...)
+                    scope.calls.append(ECall(it.name, [raw], path, line, via, it.op))
                     continue
-                text = macros.expand(it.value, lookup, scope.unknown, self.inline_call(scope))
-                if it.op == "+=":
-                    old = self.lookup(it.name, scope) or ""
-                    scope.vars[it.name] = (old + " " + text).strip()
+                self.assign(scope, it.name, it.op, raw, conds)
+                if conds:
+                    scope.cond_assigns.append((it.name, it.op, raw, conds, frame, path, line, via))
                 else:
-                    scope.vars[it.name] = text
-                scope.calls.append(ECall(it.name, text.split(), path, line, via, it.op))
+                    text = macros.expand(raw, lookup, None, self.inline_call(scope))
+                    scope.calls.append(ECall(it.name, text.split(), path, line, via, it.op))
             elif isinstance(it, yaconf.When):
-                def ex(v):
-                    return " ".join(lookup(v[1]) or []) if v[0] == "var"                         else macros.expand(v[1], lookup)
+                prior = ()
                 for cond, body in it.branches:
-                    if confeval.eval_cond(confeval.parse_cond(cond), ex):
-                        self.macro_body(body, frame, path, line, scope, via)
-                        break
-                else:
-                    self.macro_body(it.otherwise, frame, path, line, scope, via)
+                    self.macro_body(body, frame, path, line, scope, via,
+                                    conds + prior + (_Cond("when", cond, frame),))
+                    prior += (_Cond("when", cond, frame, expect=False),)
+                self.macro_body(it.otherwise, frame, path, line, scope, via, conds + prior)
             elif isinstance(it, yaconf.Select):
-                got = macros.expand(it.expr, lookup)
-                chosen = []
+                every = tuple(l for labels, _ in it.cases for l in labels if l != "default")
                 for labels, body in it.cases:
-                    if got in labels:
-                        chosen = body
-                        break
-                    if "default" in labels:
-                        chosen = body
-                self.macro_body(chosen, frame, path, line, scope, via)
+                    own = None if "default" in labels else tuple(labels)
+                    self.macro_body(body, frame, path, line, scope, via,
+                                    conds + (_Cond("select", it.expr, frame, labels=own,
+                                                   all_labels=every),))
             elif isinstance(it, yaconf.Foreach):
                 for word in macros.expand(it.items, lookup).split():
                     sub = dict(frame)
                     sub[it.var] = [word]
-                    self.macro_body(it.body, sub, path, line, scope, via)
+                    self.macro_body(it.body, sub, path, line, scope, via, conds)
             else:
                 raise EvalError("%s:%d: %s in the body of %s" % (path, line, type(it).__name__, via[-1]))
 
@@ -410,6 +587,14 @@ class _Scope:
         self.unknown = set()
         self.cond_unset = set()
         self.including = [rel]
+        self.variant = None
+        self.module = ""
+        self.module_args = []
+        self.multimodule = ""
+        self.variants = []
+        self.props = {}
+        self.deferred = []          # conditional calls, made at END()
+        self.cond_assigns = []      # conditional assignments, reported at END()
         moddir = os.path.dirname(rel)
         root = ev.root.rstrip("/")
         # the paths ymake gives every module

@@ -190,6 +190,7 @@ class Conf:
         self.macros = {}
         self.modules = {}
         self.multimodules = {}
+        self.submodules = {}        # name -> the multimodule it is a variant of
         self.files = []
         self.skipped = {}           # kind of top-level item -> count
         self.cache = parse_cache if parse_cache is not None else {}
@@ -232,6 +233,10 @@ class Conf:
                 self.modules[it.name] = it
             elif isinstance(it, yaconf.MultiModule):
                 self.multimodules[it.name] = it
+                for sub in it.body:
+                    if isinstance(sub, yaconf.Module):
+                        self.submodules[sub.name] = it.name
+                        self.modules.setdefault(sub.name, sub)
             else:
                 kind = type(it).__name__
                 self.skipped[kind] = self.skipped.get(kind, 0) + 1
@@ -280,6 +285,17 @@ class Conf:
         got = self.expand(raw, stack + (name,))
         self._expanded[name] = got
         return got
+
+    def module_chain(self, name):
+        """The definitions of module `name` and its bases, the base first."""
+        chain = []
+        while name:
+            m = self.modules.get(name)
+            if m is None or m in chain:
+                break
+            chain.append(m)
+            name = m.base
+        return chain[::-1]
 
     def is_set(self, name):
         return name in self.raw
