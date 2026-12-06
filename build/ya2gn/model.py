@@ -14,6 +14,7 @@ evaluator gives (evaluate.Evaluated): what the BUILD.gn generator needs.
     commands    the .CMD properties of the macros called, with their outputs
 """
 
+import base64
 import hashlib
 import os
 import re
@@ -21,6 +22,7 @@ from dataclasses import dataclass, field
 
 import cmdeval
 import macros
+import toolchain
 
 FLAG_VARS = (
     "USER_CFLAGS", "USER_CFLAGS_GLOBAL",
@@ -329,7 +331,7 @@ def build(ev, root):
             copies.append(c.args)
             continue
         if name == "RESOURCE":
-            cmd = resource_command(c.args, root, moddir, m.srcdirs)
+            cmd = resource_command(c.args, root, moddir, m.srcdirs, m.platform)
             if cmd is not None:
                 m.commands.append(cmd)
                 m.sources.append(Source(cmd.outputs[0], True, True))
@@ -479,7 +481,7 @@ _QUOTED_VALUE_RE = re.compile(r'^([^="]*)="(.*)"$', re.S)
 _RESOURCE_FLAGS = ("DONT_PARSE", "DONT_COMPRESS", "FORCE_TEXT")
 
 
-def resource_command(args, root, moddir, srcdirs):
+def resource_command(args, root, moddir, srcdirs, platform=""):
     """RESOURCE([FORCE_TEXT] [Src Key]* [- Key=Value]*), built into ymake: the
     files go into an object of the module, compressed by tools/rescompressor,
     with the registration tools/rescompiler writes (build/scripts/objcopy.py
@@ -506,8 +508,20 @@ def resource_command(args, root, moddir, srcdirs):
         return None
     digest = hashlib.md5("\n".join(inputs + keys + kvs).encode()).hexdigest()[:26]
     out = "$(BUILD_ROOT)/%s/objcopy_%s.o" % (moddir, digest)
-    return Command("RESOURCE", "", {"Inputs": inputs, "Keys": keys, "Kvs": kvs}, [out], [],
-                   inputs=list(inputs), tools=["tools/rescompressor", "tools/rescompiler"])
+    cmd = Command("RESOURCE", "", {"Inputs": inputs, "Keys": keys, "Kvs": kvs}, [out], [],
+                  inputs=list(inputs), tools=["tools/rescompressor", "tools/rescompiler"])
+    # the command of the ya graph (keys in base64, as objcopy.py reads them)
+    args = ["$(PYTHON3_ROOT)/bin/python3", "$(SOURCE_ROOT)/build/scripts/objcopy.py",
+            "--compiler", "$(CLANG_ROOT)/bin/clang++", "--objcopy", "$(CLANG_ROOT)/bin/llvm-objcopy",
+            "--compressor", "$(TOOL:tools/rescompressor)", "--rescompiler", "$(TOOL:tools/rescompiler)",
+            "--output_obj", out, "--target", toolchain.triple(platform) if platform else ""]
+    if inputs:
+        args += ["--inputs"] + [i if i.startswith("$(") else "$(SOURCE_ROOT)/" + i for i in inputs]
+        args += ["--keys"] + [base64.b64encode(k.encode()).decode() for k in keys]
+    if kvs:
+        args += ["--kvs"] + kvs
+    cmd.argv = [{"args": args, "cwd": None, "stdout": None, "env": {}}]
+    return cmd
 
 
 def _find(path, root, moddir):

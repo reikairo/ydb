@@ -51,7 +51,7 @@ toolchain("clang") {
     command = "$cc $sysroot -MD -MF $depfile {{defines}} {{include_dirs}} {{cflags}} {{cflags_c}} {{asmflags}} -c {{source}} -o {{output}}"
     depsformat = "gcc"
     description = "ASM {{output}}"
-    outputs = [ "{{source_out_dir}}/{{target_output_name}}.{{source_file_part}}.o" ]
+    outputs = [ "{{target_out_dir}}/{{label_name}}/{{source_root_relative_dir}}/{{source_file_part}}.o" ]
   }
 
   tool("cc") {
@@ -59,7 +59,7 @@ toolchain("clang") {
     command = "$cc $sysroot -MD -MF $depfile {{defines}} {{include_dirs}} {{cflags}} {{cflags_c}} -c {{source}} -o {{output}}"
     depsformat = "gcc"
     description = "CC {{output}}"
-    outputs = [ "{{source_out_dir}}/{{target_output_name}}.{{source_file_part}}.o" ]
+    outputs = [ "{{target_out_dir}}/{{label_name}}/{{source_root_relative_dir}}/{{source_file_part}}.o" ]
   }
 
   tool("cxx") {
@@ -67,7 +67,7 @@ toolchain("clang") {
     command = "$cxx $sysroot -MD -MF $depfile {{defines}} {{include_dirs}} {{cflags}} {{cflags_cc}} -c {{source}} -o {{output}}"
     depsformat = "gcc"
     description = "CXX {{output}}"
-    outputs = [ "{{source_out_dir}}/{{target_output_name}}.{{source_file_part}}.o" ]
+    outputs = [ "{{target_out_dir}}/{{label_name}}/{{source_root_relative_dir}}/{{source_file_part}}.o" ]
   }
 
   tool("objcxx") {
@@ -75,7 +75,7 @@ toolchain("clang") {
     command = "$cxx $sysroot -MD -MF $depfile {{defines}} {{include_dirs}} {{cflags}} {{cflags_objcc}} -c {{source}} -o {{output}}"
     depsformat = "gcc"
     description = "OBJCXX {{output}}"
-    outputs = [ "{{source_out_dir}}/{{target_output_name}}.{{source_file_part}}.o" ]
+    outputs = [ "{{target_out_dir}}/{{label_name}}/{{source_root_relative_dir}}/{{source_file_part}}.o" ]
   }
 
   tool("alink") {

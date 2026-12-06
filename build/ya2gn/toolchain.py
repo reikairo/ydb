@@ -25,6 +25,12 @@ def _triple(os_name, arch):
     return "x86_64-apple-darwin14" if arch == "x86_64" else "arm64-apple-macos11"
 
 
+def triple(platform):
+    """The target triple of a platform name of evaluate.PLATFORMS."""
+    os_name, arch = platform.split("-", 1)
+    return _triple("macos" if os_name == "darwin" else os_name, "x86_64" if arch == "x86_64" else "arm64")
+
+
 def items(os_name, arch):
     linux = os_name == "linux"
     macos = os_name == "macos"
