@@ -11,6 +11,9 @@ import os
 import re
 from dataclasses import dataclass, field
 
+import confeval
+import macros
+import yaconf
 import yamake
 
 
@@ -67,6 +70,10 @@ OVERRIDES = {
     "USE_PREBUILT_TOOLS": "no",
 }
 
+# the calls whose conf macro is not expanded: the module model implements
+# them itself (SRCS: GLOBAL marks the next file, the extension selects _SRC)
+LEAVES = {"SRCS"}
+
 # the condition variables a platform does not set are false; these are the
 # names known to mean something else in conditions
 _FALSY = ("", "no", "false", "0", "off")
@@ -82,6 +89,9 @@ class ECall:
     args: list          # [str], expanded; quoted arguments lose the quotes
     path: str           # the file of the call (ya.make or an INCLUDEd one)
     line: int
+    via: tuple = ()     # the conf macros this call is in the body of, outermost first
+    op: str = ""        # an assignment in a macro body: '=' or '+=' (name is the variable)
+    expanded: bool = False  # the body of the conf macro of this name was evaluated
 
 
 @dataclass
@@ -235,7 +245,9 @@ class Evaluator:
 
     def call(self, st, path, scope):
         args = [self.expand(a.text, scope) for a in st.args]
-        name = st.name
+        self.invoke(st.name, args, path, st.line, scope, ())
+
+    def invoke(self, name, args, path, line, scope, via):
         if name == "INCLUDE":
             for a in args:
                 self.include(a, path, scope)
@@ -256,7 +268,122 @@ class Evaluator:
         elif name == "DISABLE":
             for a in args:
                 scope.vars[a] = "no"
-        scope.calls.append(ECall(name, args, path, st.line))
+        ec = ECall(name, args, path, line, via)
+        scope.calls.append(ec)
+        if self.conf is not None and name not in LEAVES and name in self.conf.macros:
+            m = self.pick(name, args)
+            if m is not None and m.body:
+                if len(via) >= 40 or name in via:
+                    raise EvalError("%s:%d: macro recursion %s" % (path, line, " > ".join(via + (name,))))
+                ec.expanded = True
+                frame = macros.bind(macros.parse_params(m.params), args)
+                self.macro_body(m.body, frame, path, line, scope, via + (name,))
+
+    # -- conf macros ----------------------------------------------------
+
+    def pick(self, name, args):
+        """The definition of the conf macro `name` for these arguments: the
+        specialization for the first argument, else the generic one."""
+        generic = None
+        for m in self.conf.macros[name]:
+            lit = macros.literal(macros.parse_params(m.params))
+            if lit is None:
+                generic = m
+            elif args and args[0] == lit:
+                return m
+        return generic
+
+    def frame_lookup(self, frame, scope, record=True):
+        def lookup(name):
+            if name in frame:
+                return frame[name]
+            if name in scope.vars:
+                return scope.vars[name].split()
+            got = self.base(name)
+            if got is not None:
+                return got.split()
+            if name in scope.builtin:
+                return [scope.builtin[name]]
+            return None
+        return lookup
+
+    def inline_call(self, scope, depth=0):
+        """The callback for $MACRO(args) in a macro body: the .CMD of the
+        macro with its parameters bound, or None if MACRO is not a macro."""
+        def call(name, argtext):
+            if depth > 20 or name not in self.conf.macros:
+                return None
+            args = argtext.split()
+            m = self.pick(name, args)
+            if m is None:
+                return None
+            cmd = next((it.value for it in m.body
+                        if isinstance(it, yaconf.Assign) and it.name == ".CMD"), None)
+            if cmd is None:
+                return ""
+            frame = macros.bind(macros.parse_params(m.params), args)
+            return macros.expand(cmd, self.frame_lookup(frame, scope), None,
+                                 self.inline_call(scope, depth + 1))
+        return call
+
+    def frame_args(self, values, frame, scope):
+        """Call arguments in a macro body: expanded, unquoted ones split at
+        whitespace (a list parameter becomes several arguments)."""
+        lookup = self.frame_lookup(frame, scope)
+        out = []
+        for v in values:
+            text = macros.expand(v.text, lookup, scope.unknown, self.inline_call(scope))
+            if v.quoted:
+                out.append(text)
+            else:
+                out.extend(text.split())
+        return out
+
+    def macro_body(self, items, frame, path, line, scope, via):
+        lookup = self.frame_lookup(frame, scope)
+        for it in items:
+            if isinstance(it, yaconf.ConfCall):
+                self.invoke(it.name, self.frame_args(it.args, frame, scope), path, line, scope, via)
+            elif isinstance(it, yaconf.Assign):
+                if it.name.startswith("."):
+                    # a property (.CMD, .SEM, .PEERDIR...): only the parameters
+                    # are substituted
+                    text = macros.expand(it.value, lambda n: frame.get(n))
+                    scope.calls.append(ECall(it.name, [text], path, line, via, it.op))
+                    continue
+                text = macros.expand(it.value, lookup, scope.unknown, self.inline_call(scope))
+                if it.op == "+=":
+                    old = self.lookup(it.name, scope) or ""
+                    scope.vars[it.name] = (old + " " + text).strip()
+                else:
+                    scope.vars[it.name] = text
+                scope.calls.append(ECall(it.name, text.split(), path, line, via, it.op))
+            elif isinstance(it, yaconf.When):
+                def ex(v):
+                    return " ".join(lookup(v[1]) or []) if v[0] == "var"                         else macros.expand(v[1], lookup)
+                for cond, body in it.branches:
+                    if confeval.eval_cond(confeval.parse_cond(cond), ex):
+                        self.macro_body(body, frame, path, line, scope, via)
+                        break
+                else:
+                    self.macro_body(it.otherwise, frame, path, line, scope, via)
+            elif isinstance(it, yaconf.Select):
+                got = macros.expand(it.expr, lookup)
+                chosen = []
+                for labels, body in it.cases:
+                    if got in labels:
+                        chosen = body
+                        break
+                    if "default" in labels:
+                        chosen = body
+                self.macro_body(chosen, frame, path, line, scope, via)
+            elif isinstance(it, yaconf.Foreach):
+                for word in macros.expand(it.items, lookup).split():
+                    sub = dict(frame)
+                    sub[it.var] = [word]
+                    self.macro_body(it.body, sub, path, line, scope, via)
+            else:
+                raise EvalError("%s:%d: %s in the body of %s" % (path, line, type(it).__name__, via[-1]))
 
     def include(self, arg, path, scope):
         if arg.startswith("/"):

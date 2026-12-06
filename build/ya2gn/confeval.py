@@ -1,7 +1,7 @@
 """Evaluates the ymake configuration (build/ymake.core.conf and its imports)
 for one platform: the global variables after the top-level assignments,
-`when` chains and `select`s, and the tables of macros, modules and
-multimodules by name.
+`when` chains and `select`s, and the tables of macros (by name: a list,
+specializations included), modules and multimodules by name.
 
 Conditions of `when`:
 
@@ -226,7 +226,8 @@ class Conf:
             elif isinstance(it, yaconf.Select):
                 self._items(self.select(it))
             elif isinstance(it, yaconf.Macro):
-                self.macros[it.name] = it
+                # a name may have specializations by the first argument
+                self.macros.setdefault(it.name, []).append(it)
             elif isinstance(it, yaconf.Module):
                 self.modules[it.name] = it
             elif isinstance(it, yaconf.MultiModule):
