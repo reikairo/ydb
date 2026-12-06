@@ -20,6 +20,7 @@ expanded on lookup; `X = $X more` refers to the previous value of X.
 
 import os
 import re
+from dataclasses import dataclass
 
 import yaconf
 
@@ -175,6 +176,24 @@ def eval_cond(node, expand_value):
 
 # -- the configuration ---------------------------------------------------
 
+@dataclass
+class Op:
+    """An assignment to a variable."""
+    op: str             # '=' or '+='
+    raw: str            # as written (in a macro body: the parameters substituted)
+    conds: tuple = ()   # (Cond...) all of which must hold
+
+
+@dataclass
+class Cond:
+    kind: str           # 'when' or 'select'
+    text: str           # the condition, or the select expression
+    frame: dict         # the macro parameters it sees
+    expect: bool = True     # when: the value the condition must have
+    labels: tuple = None    # select: the labels of the case, None for default
+    all_labels: tuple = ()  # select: the labels of all cases
+
+
 class Conf:
     """The configuration for one platform. `platform` is the dict of the
     variables ymake_conf.py emits (evaluate.PLATFORMS); `overrides` are
@@ -187,6 +206,9 @@ class Conf:
         self.overrides = dict(overrides or {})
         self.raw = dict(platform)
         self.raw.update(self.overrides)
+        self.platform = dict(platform)
+        self.ops = {}               # name -> [Op]: every assignment, with its conditions
+        self.conditional = set()    # names with an assignment under when/select
         self.macros = {}
         self.modules = {}
         self.multimodules = {}
@@ -211,21 +233,47 @@ class Conf:
             self.cache[rel] = parsed
         self._items(parsed.body)
 
-    def _items(self, items):
+    def _items(self, items, conds=(), eager=True):
+        """Top-level items. `eager`: on the branch the conf itself takes (raw,
+        value()); every assignment is also recorded in ops with the
+        conditions of its when/select branches, which hold or not in each
+        module: ymake reads them there (_BISON_HEADER waits for
+        ENABLE(_BISON_FLEX_SET_DEFAULTS) of a module)."""
         for it in items:
             if isinstance(it, yaconf.Import):
-                self._import(it.path)
+                if eager:
+                    self._import(it.path)
             elif isinstance(it, yaconf.Assign):
-                self.assign(it.name, it.op, it.value)
+                if it.name in self.overrides:
+                    continue
+                self.ops.setdefault(it.name, []).append(Op(it.op, it.value, conds))
+                if conds:
+                    self.conditional.add(it.name)
+                if eager:
+                    self.assign(it.name, it.op, it.value)
             elif isinstance(it, yaconf.When):
-                for cond, body in it.branches:
-                    if self.truth(cond):
-                        self._items(body)
-                        break
-                else:
-                    self._items(it.otherwise)
+                chosen = None
+                if eager:
+                    for k, (cond, body) in enumerate(it.branches):
+                        if self.truth(cond):
+                            chosen = k
+                            break
+                    else:
+                        chosen = len(it.branches)
+                prior = ()
+                for k, (cond, body) in enumerate(it.branches):
+                    self._items(body, conds + prior + (Cond("when", cond, {}),), eager and chosen == k)
+                    prior += (Cond("when", cond, {}, expect=False),)
+                self._items(it.otherwise, conds + prior, eager and chosen == len(it.branches))
             elif isinstance(it, yaconf.Select):
-                self._items(self.select(it))
+                picked = self.select(it) if eager else None
+                every = tuple(l for labels, _ in it.cases for l in labels if l != "default")
+                for labels, body in it.cases:
+                    own = None if "default" in labels else tuple(labels)
+                    self._items(body, conds + (Cond("select", it.expr, {}, labels=own, all_labels=every),),
+                                eager and picked is body)
+            elif not eager:
+                continue
             elif isinstance(it, yaconf.Macro):
                 # a name may have specializations by the first argument
                 self.macros.setdefault(it.name, []).append(it)

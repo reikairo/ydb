@@ -77,8 +77,8 @@ class CmdEval:
             return ["$(BUILD_ROOT)"], None
         if name == "S":
             return ["$(SOURCE_ROOT)"], None
-        if self.conf is not None and name in self.conf.raw:
-            return None, self.conf.raw[name]
+        if self.conf is not None and (name in self.conf.raw or name in self.conf.ops):
+            return None, self.ev.conf_raw(name, sc)
         return None, None
 
     # -- expansion ------------------------------------------------------

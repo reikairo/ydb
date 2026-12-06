@@ -38,7 +38,7 @@ def _platform(os_name, arch):
     """The variables build/ymake_conf.py emits for a native build on
     `os_name` ('linux' or 'macos') and `arch` ('x86_64' or 'arm64'), and the
     fixed facts of the toolchain GN builds with (clang 20, open source, no
-    sanitizer)."""
+    sanitizer, relwithdebinfo)."""
     compat = "DARWIN" if os_name == "macos" else os_name.upper()
     canon = ("darwin" if os_name == "macos" else os_name) + ("" if arch == "x86_64" else "-" + arch)
     v = {
@@ -49,7 +49,190 @@ def _platform(os_name, arch):
         "ARCH_TYPE_64": "yes",
         "SANITIZER_TYPE": "",
         "MUSL": "no",
-        "BUILD_TYPE": "RELEASE",
+        # ya make --build relwithdebinfo, as YDB is built (no NDEBUG)
+        "BUILD_TYPE": "RELWITHDEBINFO",
+        "BT_RELWITHDEBINFO": "yes",
+        "_BUILD_RELEASE": "yes",
+        "USE_SSE4": "yes" if arch == "x86_64" else "no",
+        "PYTHON3": "yes",
+        "PYTHON2": "no",
+        "_RUST_MODE": "",
+        # print_target_settings, print_host_settings, compilers, linkers
+        "TARGET_PLATFORM": compat,
+        "HOST_PLATFORM": compat,
+        "CANONIZED_TARGET_PLATFORM": canon,
+        "CANONIZED_HOST_PLATFORM": canon,
+        "HARDWARE_ARCH": "64",
+        "HARDWARE_TYPE": arch,
+        "COMPILER_ID": "CLANG",
+        "COMPILER_VERSION": "20",
+        "_DEFAULT_LINKER_ID": "lld",
+    }
+    for name in _os_variables(os_name) + _arch_variables(os_name, arch):
+        v[name] = "yes"
+        v["HOST_" + name] = "yes"
+    return v
+
+
+PLATFORMS = {
+    "linux-x86_64": _platform("linux", "x86_64"),
+    "linux-aarch64": _platform("linux", "arm64"),
+    "darwin-x86_64": _platform("macos", "x86_64"),
+    "darwin-arm64": _platform("macos", "arm64"),
+}
+
+# the -D flags of the GN build: tools are built from source (the open source
+# tree has no build/prebuilt)
+OVERRIDES = {
+    "USE_PREBUILT_TOOLS": "no",
+}
+
+def _plugin_copy(args):
+    """COPY of build/plugins/cp.py: COPY_FILE of each file."""
+    words = " ".join(args).split()
+    single = {"RESULT": "", "FROM": "", "DESTINATION": ""}
+    flags = {"KEEP_DIR_STRUCT": False, "AUTO": False, "WITH_CONTEXT": False}
+    output_includes = []
+    files = []
+    i = 0
+    current = None
+    while i < len(words):
+        w = words[i]
+        if w in single:
+            single[w] = words[i + 1] if i + 1 < len(words) else ""
+            i += 2
+            current = None
+            continue
+        if w in flags:
+            flags[w] = True
+            current = None
+        elif w == "OUTPUT_INCLUDES":
+            current = output_includes
+        elif current is not None:
+            current.append(w)
+        else:
+            files.append(w)
+        i += 1
+    out = []
+    targets = []
+    for source in files:
+        parts = source.split("/")
+        rel = "/".join(parts[:-1]) if flags["KEEP_DIR_STRUCT"] else ""
+        src = os.path.join(single["FROM"], rel, parts[-1])
+        dst = os.path.join(single["DESTINATION"], rel, parts[-1])
+        targets.append(dst)
+        out.append(("COPY_FILE", ([] if flags["WITH_CONTEXT"] else ["TEXT"]) + [src, dst]
+                    + ["OUTPUT_INCLUDES"] + output_includes
+                    + (["OUTPUT_INCLUDES", src] if flags["WITH_CONTEXT"] else [])
+                    + (["AUTO"] if flags["AUTO"] else [])))
+    if single["RESULT"]:
+        out.append(("SET", [single["RESULT"]] + targets))
+    return out
+
+
+# macros of build/plugins (Python in ymake), reimplemented: name -> function
+# of the arguments giving the calls it makes
+PLUGINS = {
+    "COPY": _plugin_copy,
+}
+
+# extensions SRCS compiles directly (no _SRC command evaluated for them)
+COMPILED_EXTS = {"c", "cc", "cpp", "cxx", "C", "m", "mm", "S", "s", "asm", "h", "hh",
+                 "hpp", "hxx", "H", "inc", "ipp", "def", "auxcpp", "sfdl"}
+
+# the calls whose conf macro is not expanded: the module model implements
+# them itself (SRCS: GLOBAL marks the next file, the extension selects _SRC)
+LEAVES = {"SRCS"}
+
+# the condition variables a platform does not set are false; these are the
+# names known to mean something else in conditions
+_FALSY = ("", "no", "false", "0", "off")
+
+
+class EvalError(Exception):
+    pass
+
+
+@dataclass
+class ECall:
+    name: str
+    args: list          # [str], expanded; quoted arguments lose the quotes
+    path: str           # the file of the call (ya.make or an INCLUDEd one)
+    line: int
+    via: tuple = ()     # the conf macros this call is in the body of, outermost first
+    op: str = ""        # an assignment in a macro body: '=' or '+=' (name is the variable)
+    expanded: bool = False  # the body of the conf macro of this name was evaluated
+    frame: dict = None  # a property (.CMD...): the bound macro parameters
+
+
+@dataclass
+class Evaluated:
+    path: str                       # the ya.make, relative to the root
+    platform: str
+    calls: list = field(default_factory=list)
+    vars: dict = field(default_factory=dict)
+    unknown: set = field(default_factory=set)   # variables read but never set
+    module: str = ""                # the conf module (a variant for a multimodule)
+    module_args: list = field(default_factory=list)
+    multimodule: str = ""           # the multimodule of the ya.make, if any
+    variants: list = field(default_factory=list)    # its variants
+    props: dict = field(default_factory=dict)  # .NAME of the module chain -> [value], base first
+
+
+_VAR_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)")
+
+_self_ref_cache = {}
+
+
+def _self_ref(name):
+    r = _self_ref_cache.get(name)
+    if r is None:
+        r = re.compile(r"\$\{%s\}|\$%s(?![A-Za-z0-9_])" % (name, name))
+        _self_ref_cache[name] = r
+    return r
+
+
+# assignments and their conditions (shared with the conf)
+_Op = confeval.Op
+_Cond = confeval.Cond
+
+
+def _os_variables(os_name):
+    """build/ymake_conf.py Platform.os_variables (os 'linux' or 'macos')."""
+    out = [os_name.upper(), "OS_" + os_name.upper()]
+    if os_name == "macos":
+        out += ["DARWIN", "OS_DARWIN"]
+    return out
+
+
+def _arch_variables(os_name, arch):
+    """build/ymake_conf.py Platform.arch_variables (arch 'x86_64' or 'arm64')."""
+    if arch == "x86_64":
+        return ["ARCH_X86_64"]
+    # arm64 is armv8: ARCH_ARM64 and ARCH_ARM; linux armv8 and macos arm64
+    # are also ARCH_AARCH64
+    return ["ARCH_ARM64", "ARCH_ARM", "ARCH_AARCH64"]
+
+
+def _platform(os_name, arch):
+    """The variables build/ymake_conf.py emits for a native build on
+    `os_name` ('linux' or 'macos') and `arch` ('x86_64' or 'arm64'), and the
+    fixed facts of the toolchain GN builds with (clang 20, open source, no
+    sanitizer, relwithdebinfo)."""
+    compat = "DARWIN" if os_name == "macos" else os_name.upper()
+    canon = ("darwin" if os_name == "macos" else os_name) + ("" if arch == "x86_64" else "-" + arch)
+    v = {
+        "OPENSOURCE": "yes",
+        "CLANG": "yes",
+        "UNIX": "yes",
+        "POSIX": "yes",
+        "ARCH_TYPE_64": "yes",
+        "SANITIZER_TYPE": "",
+        "MUSL": "no",
+        # ya make --build relwithdebinfo, as YDB is built (no NDEBUG)
+        "BUILD_TYPE": "RELWITHDEBINFO",
+        "BT_RELWITHDEBINFO": "yes",
+        "_BUILD_RELEASE": "yes",
         "USE_SSE4": "yes" if arch == "x86_64" else "no",
         "PYTHON3": "yes",
         "PYTHON2": "no",
@@ -218,11 +401,40 @@ class Evaluator:
         self.cache = parse_cache if parse_cache is not None else {}
         self.conf = conf
 
-    def base(self, name):
-        """A variable of the configuration or the platform, or None."""
+    def base(self, name, scope=None, stack=()):
+        """A variable of the configuration or the platform, or None. A conf
+        variable assigned under when/select is evaluated in the module
+        (`scope`): its conditions read the module's variables."""
         if self.conf is not None:
+            if name in self.conf.conditional and scope is not None:
+                if name in stack:
+                    return ""
+                sub = stack + (name,)
+                return self.expand(self.conf_raw(name, scope, sub), scope, sub)
             return self.conf.value(name) if self.conf.is_set(name) else None
         return self.platform.get(name)
+
+    def conf_raw(self, name, scope, stack=()):
+        """The conf value of `name` in the module, not expanded: the conf
+        assignments whose conditions hold there."""
+        if self.conf is None:
+            return self.platform.get(name, "")
+        if name not in self.conf.conditional:
+            return self.conf.raw.get(name, "")
+        cached = scope.conf_cache.get(name)
+        if cached is not None and cached[0] == scope.gen:
+            return cached[1]
+        val = self.conf.overrides.get(name, self.conf.platform.get(name, ""))
+        for op in self.conf.ops.get(name, ()):
+            if op.conds and not self.conds_hold(op.conds, scope, stack + (name,)):
+                continue
+            if op.op == "+=":
+                val = (val + " " + op.raw).strip() if val else op.raw
+            else:
+                val = _self_ref(name).sub(lambda m, v=val: v, op.raw)
+        if len(stack) <= 1:
+            scope.conf_cache[name] = (scope.gen, val)
+        return val
 
     # -- files ----------------------------------------------------------
 
@@ -243,7 +455,7 @@ class Evaluator:
             # the paths ymake gives the module come before the conf defaults
             if name in scope.builtin:
                 return scope.builtin[name]
-            got = self.base(name)
+            got = self.base(name, scope, stack)
             if got is not None:
                 return got
             if not stack:
@@ -260,10 +472,7 @@ class Evaluator:
         if name in stack:
             return ""
         stack = stack + (name,)
-        if self.conf is not None:
-            val = self.conf.raw.get(name, "")
-        else:
-            val = self.platform.get(name, "")
+        val = self.conf_raw(name, scope, stack)
         for op in scope.vars[name]:
             if op.conds and not self.conds_hold(op.conds, scope, stack):
                 continue
@@ -275,10 +484,7 @@ class Evaluator:
 
     def var_raw(self, name, scope):
         """A module variable with its assignments applied, not expanded."""
-        if self.conf is not None:
-            val = self.conf.raw.get(name, "")
-        else:
-            val = self.platform.get(name, "")
+        val = self.conf_raw(name, scope, (name,))
         for op in scope.vars.get(name, ()):
             if op.conds and not self.conds_hold(op.conds, scope, (name,)):
                 continue
@@ -293,9 +499,10 @@ class Evaluator:
             return self.var_value(name, scope)
         if name in scope.builtin:
             return scope.builtin[name]
-        return self.base(name)
+        return self.base(name, scope)
 
     def assign(self, scope, name, op, raw, conds=()):
+        scope.gen += 1
         ops = scope.vars.setdefault(name, [])
         if op == "=" and not conds:
             del ops[:]
@@ -430,7 +637,7 @@ class Evaluator:
             self.call(st, path, scope)
 
     def call(self, st, path, scope):
-        args = [self.expand(a.text, scope) for a in st.args]
+        args = [self.expand(unescape_arg(a.text, a.quoted), scope) for a in st.args]
         self.invoke(st.name, args, path, st.line, scope, ())
 
     def invoke(self, name, args, path, line, scope, via):
@@ -595,7 +802,7 @@ class Evaluator:
                 return self.var_value(name, scope, stack).split()
             if name in scope.builtin:
                 return [scope.builtin[name]]
-            got = self.base(name)
+            got = self.base(name, scope, stack)
             if got is not None:
                 return got.split()
             return None
@@ -701,6 +908,30 @@ class Evaluator:
             scope.including.pop()
 
 
+def unescape_arg(text, quoted):
+    """An argument as ymake reads it: quoted parts lose their quotes;
+    backslash-quote and backslash-backslash give the character. Commands
+    unescape once more (model.split_flags): in
+    yql/essentials/sql/v1/lexer/regex the CFLAGS value written as
+    quote, three backslashes, quote, ${V}... gives -DX="value" in argv."""
+    if "\\" not in text and '"' not in text:
+        return text
+    out = []
+    i = 0
+    while i < len(text):
+        c = text[i]
+        if c == "\\" and i + 1 < len(text) and text[i + 1] in '"\\':
+            out.append(text[i + 1])
+            i += 2
+            continue
+        if c == '"' and not quoted:
+            i += 1
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out)
+
+
 class _Scope:
     def __init__(self, rel, ev):
         self.vars = {}
@@ -716,6 +947,8 @@ class _Scope:
         self.props = {}
         self.deferred = []          # conditional calls, made at END()
         self.cond_assigns = []      # conditional assignments, reported at END()
+        self.gen = 0                # changes with every assignment
+        self.conf_cache = {}        # name -> (gen, conf value in the module)
         moddir = os.path.dirname(rel)
         root = ev.root.rstrip("/")
         # the paths ymake gives every module

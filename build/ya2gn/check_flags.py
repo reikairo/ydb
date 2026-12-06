@@ -86,7 +86,8 @@ class Flags:
 
     def own(self, m):
         inc = {norm_dir(d, self.root) for d, scope, lang in m.addincl if not lang}
-        defs = {f for v in ("USER_CFLAGS", "USER_CXXFLAGS") for f in m.flags.get(v, []) if f.startswith("-D")}
+        defs = {f for v in ("USER_CFLAGS", "USER_CXXFLAGS", "CFLAGS", "CXXFLAGS")
+                for f in m.flags.get(v, []) if f.startswith("-D")}
         for p in self.peers(m):
             inc |= {norm_dir(d, self.root) for d, scope, lang in p.addincl if scope == "one_level" and not lang}
             pi, pd = self.global_part(p)

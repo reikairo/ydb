@@ -18,6 +18,7 @@ import os
 import re
 from dataclasses import dataclass, field
 
+import cmdeval
 import macros
 
 FLAG_VARS = (
@@ -27,6 +28,8 @@ FLAG_VARS = (
     "LDFLAGS", "LDFLAGS_GLOBAL",
     "OBJADDE", "OBJADDE_GLOBAL",
     "EXTRALIBS",
+    # module variables the conf appends to (YQL_ABI_FLAGS goes to CXXFLAGS)
+    "CFLAGS", "CXXFLAGS", "CONLYFLAGS",
 )
 
 # variables of the module the generator reads
@@ -36,6 +39,9 @@ MODEL_VARS = (
     "NO_PLATFORM", "NOPLATFORM", "PROVIDES", "MODULE_TYPE", "MODULE_LANG",
     "USE_UTIL", "_USE_LINKER", "NO_OPTIMIZE",
 )
+
+# the outputs of commands that are compiled into the module
+COMPILED = {"c", "cc", "cpp", "cxx", "C", "m", "mm", "S", "s", "asm"}
 
 SOURCE_EXTS = {
     "c", "cc", "cpp", "cxx", "C", "m", "mm", "S", "s", "asm", "masm", "yasm",
@@ -59,8 +65,13 @@ class Command:
     macro: str           # the macro whose .CMD it is
     cmd: str             # as written
     frame: dict          # the bound parameters
-    outputs: list        # [str] relative to the module directory or the root
+    outputs: list        # [str] $(BUILD_ROOT)/...
     auto_outputs: list   # the outputs that become sources of the module
+    words: list = field(default_factory=list)     # cmdeval.Word
+    inputs: list = field(default_factory=list)    # [str] from the root, or $(BUILD_ROOT)/...
+    tools: list = field(default_factory=list)     # [str] directories of tool programs
+    peerdirs: list = field(default_factory=list)  # .PEERDIR of the macros it calls
+    addincl: list = field(default_factory=list)   # output directories with addincl
 
 
 @dataclass
@@ -111,28 +122,64 @@ def _root_rel(path, root, moddir):
     return os.path.normpath(os.path.join(moddir, path)) if moddir else os.path.normpath(path)
 
 
-_REF_RE = re.compile(r"\$\{([^{}]*(?:\{[^{}]*\}[^{}]*)*):([A-Za-z_][A-Za-z0-9_]*)\}")
+def _input_path(text, root, moddir, srcdirs):
+    if text.startswith("$(BUILD_ROOT)/"):
+        return text
+    if text.startswith("$(SOURCE_ROOT)/"):
+        return text[len("$(SOURCE_ROOT)/"):]
+    if text.startswith(root.rstrip("/") + "/"):
+        return os.path.normpath(text[len(root.rstrip("/")) + 1:])
+    for d in [moddir] + srcdirs + [""]:
+        rel = os.path.normpath(os.path.join(d, text)) if d else os.path.normpath(text)
+        if os.path.exists(os.path.join(root, rel)):
+            return rel
+    return os.path.normpath(os.path.join(moddir, text))
 
 
-def command_outputs(cmd, frame):
-    """([output], [automatic output]) of a .CMD: the references
-    ${...output...:NAME} to the bound parameters; noauto ones are not
-    automatic (they do not become sources)."""
-    outs, auto = [], []
-    for m in _REF_RE.finditer(cmd):
-        mods_text, name = m.group(1), m.group(2)
-        mods = [x.strip() for x in mods_text.split(";")]
-        if "output" not in [x.partition("=")[0] for x in mods]:
+def _output_path(word, main_input, root, moddir):
+    """Where ymake puts an output: $(BUILD_ROOT)/ as written; a relative one
+    in the build directory of the module, or with norel in that of the
+    main input (ya graph: draft/x.proto -> $(BUILD_ROOT)/<moddir>/draft/x.pb.h)."""
+    t = word.text
+    if t.startswith("$(BUILD_ROOT)/"):
+        return os.path.normpath(t).replace("$(BUILD_ROOT)", "$(BUILD_ROOT)", 1)
+    if t.startswith(root.rstrip("/") + "/"):
+        return "$(BUILD_ROOT)/" + os.path.normpath(t[len(root.rstrip("/")) + 1:])
+    if word.has("norel") and main_input and not main_input.startswith("$("):
+        return "$(BUILD_ROOT)/" + os.path.normpath(os.path.join(os.path.dirname(main_input), t))
+    return "$(BUILD_ROOT)/" + os.path.normpath(os.path.join(moddir, t))
+
+
+def make_command(ce, macro, cmd, frame, root, moddir, srcdirs):
+    """Command of a .CMD evaluated by cmdeval.CmdEval `ce`."""
+    got = ce.run(cmd, frame or {})
+    inputs = []
+    for w in got.with_role("input"):
+        if w.text and not w.text.startswith("$") or w.text.startswith("$("):
+            inputs.append(_input_path(w.text, root, moddir, srcdirs))
+    main = next((i for i in inputs if not i.startswith("build/scripts/") and not i.endswith(".py")),
+                None)
+    outs, auto, addincl = [], [], []
+    for w in got.with_role("output"):
+        if not w.text or "$" in w.text.replace("$(BUILD_ROOT)", ""):
             continue
-        words = frame.get(name) if frame else None
-        if not words:
-            continue
-        got = macros._apply([x for x in mods if x.partition("=")[0] in
-                             ("pre", "suf", "nopath", "noext")], list(words))
-        outs.extend(got)
-        if "noauto" not in mods and "hide" not in mods:
-            auto.extend(got)
-    return outs, auto
+        path = _output_path(w, main, root, moddir)
+        outs.append(path)
+        if not w.has("noauto"):
+            auto.append(path)
+        if w.has("addincl"):
+            d = os.path.dirname(path)
+            if d not in addincl:
+                addincl.append(d)
+    tools = []
+    for w in got.with_role("tool"):
+        t = w.text.rsplit("=", 1)[-1].strip('"')
+        if t.startswith(root.rstrip("/") + "/"):
+            t = t[len(root.rstrip("/")) + 1:]
+        if t and "$" not in t and t not in tools:
+            tools.append(t)
+    return Command(macro, cmd, frame or {}, outs, auto, got.words, inputs, tools,
+                   list(got.peerdirs), addincl), got
 
 
 def build(ev, root):
@@ -141,15 +188,31 @@ def build(ev, root):
     node = (ev.props.get(".NODE_TYPE") or [""])[-1]
     m = Module(ev.path and moddir, ev.platform, ev.module, ev.multimodule,
                ev.vars.get("REALPRJNAME", ""), node, props=ev.props)
+    ce = cmdeval.CmdEval(ev.evaluator, ev.scope)
     srcs_args = []
     single = []     # _SRC(ext file flags...) of SRC(), SRC_C_AVX2()...
     copies = []     # COPY_FILE(...) arguments
     for c in ev.calls:
         name = c.name
         if name == ".CMD" and c.via:
-            outs, auto = command_outputs(c.args[0], c.frame)
-            if outs:
-                m.commands.append(Command(c.via[-1], c.args[0], c.frame, outs, auto))
+            cmd, got = make_command(ce, c.via[-1], c.args[0], c.frame, root, moddir, m.srcdirs)
+            if cmd.outputs or cmd.peerdirs or cmd.tools:
+                m.commands.append(cmd)
+            for d in cmd.peerdirs:
+                if d not in m.peerdirs:
+                    m.peerdirs.append(d)
+            for d in cmd.addincl:
+                m.addincl.append((d, "global", ""))
+            _addincl_args(got.addincl, m)
+            continue
+        if name in (".PEERDIR", ".ADDINCL") and c.via:
+            words = [w.text for w in ce.run(c.args[0], c.frame or {}).words]
+            if name == ".PEERDIR":
+                for d in words:
+                    if d and "$" not in d and d not in m.peerdirs:
+                        m.peerdirs.append(d)
+            else:
+                _addincl_args(words, m)
             continue
         if name.startswith("."):
             continue
@@ -178,23 +241,7 @@ def build(ev, root):
                 if a not in m.peerdirs:
                     m.peerdirs.append(a)
         elif name == "ADDINCL":
-            scope, lang = "local", ""
-            args = list(c.args)
-            i = 0
-            while i < len(args):
-                a = args[i]
-                if a == "GLOBAL":
-                    scope = "global"
-                elif a == "ONE_LEVEL":
-                    scope = "one_level"
-                elif a == "FOR" and i + 1 < len(args):
-                    lang = args[i + 1]
-                    i += 1
-                else:
-                    if "$" not in a or a.startswith("$(BUILD_ROOT)"):
-                        m.addincl.append((a, scope, lang))
-                    scope, lang = "local", ""
-                i += 1
+            _addincl_args(c.args, m)
         elif name == "SRCDIR":
             for a in c.args:
                 rel = _root_rel(a, root, "")
@@ -207,12 +254,15 @@ def build(ev, root):
     outputs = {}
     for cmd in m.commands:
         for o in cmd.outputs:
-            outputs[os.path.normpath(o)] = cmd
+            outputs[o] = cmd
+            outputs[os.path.basename(o)] = cmd
     for cmd in m.commands:
+        if cmd.macro in COPY_MACROS:
+            continue
         for o in cmd.auto_outputs:
-            ext = o.rsplit(".", 1)[-1] if "." in o else ""
-            if ext in SOURCE_EXTS:
-                m.sources.append(Source(_gen_path(o, moddir), False, True))
+            ext = o.rsplit(".", 1)[-1] if "." in os.path.basename(o) else ""
+            if ext in COMPILED:
+                m.sources.append(Source(o, False, True))
     for args in copies:
         # COPY_FILE(File Dest [AUTO] [TEXT] [OUTPUT_INCLUDES...] [INDUCED_DEPS...])
         words = [a for a in args if a not in ("TEXT",)]
@@ -252,7 +302,7 @@ def build(ev, root):
     for v in FLAG_VARS:
         val = ev.vars.get(v)
         if val:
-            m.flags[v] = val.split()
+            m.flags[v] = split_flags(val)
     for v in MODEL_VARS:
         if v in ev.vars:
             m.vars[v] = ev.vars[v]
@@ -269,6 +319,59 @@ def _find(path, root, moddir):
         if os.path.exists(os.path.join(root, rel)):
             return rel
     return None
+
+
+def _addincl_args(args, m):
+    """ADDINCL arguments: GLOBAL / ONE_LEVEL / FOR lang apply to the next
+    directory."""
+    scope, lang = "local", ""
+    args = list(args)
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a == "GLOBAL":
+            scope = "global"
+        elif a == "ONE_LEVEL":
+            scope = "one_level"
+        elif a == "FOR" and i + 1 < len(args):
+            lang = args[i + 1]
+            i += 1
+        else:
+            if a and ("$" not in a or a.startswith("$(BUILD_ROOT)")):
+                m.addincl.append((a, scope, lang))
+            scope, lang = "local", ""
+        i += 1
+
+
+def split_flags(text):
+    """The words of a flag variable, as a command line gets them: split at
+    whitespace outside quotes (a quote may be escaped: backslash-quote),
+    then backslash-quote and backslash-backslash unescaped once."""
+    words = []
+    cur = []
+    quoted = False
+    i = 0
+    while i < len(text):
+        c = text[i]
+        if c == "\\" and i + 1 < len(text) and text[i + 1] in '"\\':
+            if text[i + 1] == '"':
+                quoted = not quoted
+            cur.append(text[i + 1])
+            i += 2
+            continue
+        if c == '"':
+            quoted = not quoted
+            cur.append(c)
+        elif c.isspace() and not quoted:
+            if cur:
+                words.append("".join(cur))
+                cur = []
+        else:
+            cur.append(c)
+        i += 1
+    if cur:
+        words.append("".join(cur))
+    return words
 
 
 def _gen_path(out, moddir):
