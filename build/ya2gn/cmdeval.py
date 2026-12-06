@@ -208,16 +208,28 @@ class CmdEval:
         # path changes first, then prefixes and suffixes, then the rest
         order = {"nopath": 0, "noext": 0, "lastext": 0, "tolower": 0, "ext": 0, "defext": 1,
                  "pre": 2, "suf": 2}
+        # `path`: the same words without the decorations of the command line:
+        # a prefix ending in a space, a suffix starting with a space or ':'
+        # (${pre=--config ;input:CONFIG}, ${suf=\:;input:Files} of ARCHIVE:
+        # the input is the file)
+        path = list(got)
         for mname, arg in sorted(mods, key=lambda m: order.get(m[0], 3)):
             if mname in _TRANSFORMS:
                 if arg and "$" in arg:
                     arg = " ".join(w.text for w in self.expand(arg, frame, out, stack))
+                arg = arg.replace("\\:", ":") if arg else arg
                 got = _transform(mname, arg, got)
+                decoration = ((mname == "pre" and arg[-1:].isspace())
+                              or (mname == "suf" and (arg[:1].isspace() or arg[:1] == ":")))
+                if not decoration:
+                    path = _transform(mname, arg, path)
         roles = {mname: arg for mname, arg in mods if mname not in _TRANSFORMS}
         if any(mname == "nopath" for mname, _ in mods):
             roles["_nopath"] = ""   # the directories were dropped (see model._output_path)
         if roles:
-            got = [Word(w.text, dict(w.roles, **roles), w.text) for w in got]
+            same = len(path) == len(got)
+            got = [Word(w.text, dict(w.roles, **roles), path[k].text if same else w.text)
+                   for k, w in enumerate(got)]
         return got
 
     def call(self, name, argtext, frame, out, stack):

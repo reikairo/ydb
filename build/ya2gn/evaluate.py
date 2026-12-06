@@ -476,7 +476,15 @@ class Evaluator:
             self.call(st, path, scope)
 
     def call(self, st, path, scope):
-        args = [self.expand(unescape_arg(a.text, a.quoted), scope) for a in st.args]
+        # an unquoted argument whose variables give several words is several
+        # arguments (OUT_NOAUTO ${parser_sources})
+        args = []
+        for a in st.args:
+            text = self.expand(unescape_arg(a.text, a.quoted), scope)
+            if a.quoted or "$" not in a.text:
+                args.append(text)
+            else:
+                args.extend(text.split())
         name = st.name
         if scope.module:
             # a module renames (.ALIASES=SRCS=GLOBAL_SRCS) or drops (.IGNORED)
@@ -615,6 +623,10 @@ class Evaluator:
         scope.module = name
         scope.module_args = list(args)
         ec.expanded = True
+        if scope.multimodule:
+            # ymake tags a variant by its name; the bodies may change it
+            # (proto.conf: "Keep MODULE_TAG=CPP_PROTO while parsing ya.make")
+            self.assign(scope, "MODULE_TAG", "=", name)
         chain = self.conf.module_chain(name, scope.multimodule)
         for m in chain:
             for it in m.body:
@@ -723,7 +735,9 @@ class Evaluator:
         lookup = self.frame_lookup(frame, scope)
         out = []
         for v in values:
-            text = macros.expand(v.text, lookup, scope.unknown, self.inline_call(scope))
+            # parameters inside an escaped reference are substituted now
+            # (SET_APPEND(CPP_PROTO_OUTS \${norel;output;suf=$Suf;nopath;noext:File}))
+            text = macros.expand(v.text, lookup, scope.unknown, self.inline_call(scope), params=frame)
             if v.quoted:
                 out.append(text)
             else:
@@ -744,7 +758,7 @@ class Evaluator:
                                 scope, via)
             elif isinstance(it, yaconf.Assign):
                 # kept as written but for the macro parameters
-                raw = macros.expand(it.value, lambda n: frame.get(n))
+                raw = macros.expand(it.value, lambda n: frame.get(n), params=frame, literals=False)
                 if it.name.startswith("."):
                     # a property (.CMD, .SEM, .PEERDIR...): as written, with
                     # the parameters apart (the modifiers of a reference say

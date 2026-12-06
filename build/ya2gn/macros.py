@@ -265,7 +265,7 @@ def _reference_end(text, i):
     return m.end() if m else i + 1
 
 
-def expand(text, lookup, unknown=None, call=None, params=None):
+def expand(text, lookup, unknown=None, call=None, params=None, literals=True):
     """Expands $NAME, ${NAME} and ${mods:NAME}; `lookup(name)` gives a list of
     words or None (unknown: the reference stays as written and its name goes
     to `unknown`). `call(name, argtext)` gives the text of $NAME(args) or
@@ -308,7 +308,11 @@ def expand(text, lookup, unknown=None, call=None, params=None):
             if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
                 # a quoted literal (${input:"x"}) or something unparsed
                 lit = _unquote(name)
-                if name.startswith('"'):
+                if name.startswith('"') and not literals:
+                    # kept for the command (${input:"build/scripts/x.py"} in a
+                    # variable: the roles count where the command is made)
+                    out.append(text[i:end])
+                elif name.startswith('"'):
                     mods = [expand(m, lookup, unknown) for m in mods_text.split(";")] if mods_text else []
                     out.append(" ".join(_apply(mods, [lit])))
                 else:

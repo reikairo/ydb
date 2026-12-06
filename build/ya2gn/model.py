@@ -168,8 +168,9 @@ def make_command(ce, macro, cmd, frame, root, moddir, srcdirs, from_srcs=False):
     got = ce.run(cmd, frame or {})
     inputs = []
     for w in got.with_role("input"):
-        if w.text and not w.text.startswith("$") or w.text.startswith("$("):
-            inputs.append(_input_path(w.text, root, moddir, srcdirs))
+        t = w.ref if w.ref is not None else w.text
+        if t and not t.startswith("$") or t.startswith("$("):
+            inputs.append(_input_path(t, root, moddir, srcdirs))
     main = next((i for i in inputs if not i.startswith("build/scripts/") and not i.endswith(".py")),
                 None)
     outs, auto, addincl = [], [], []
@@ -282,6 +283,13 @@ def build(ev, root):
         for o in cmd.outputs:
             outputs[o] = cmd
             outputs[os.path.basename(o)] = cmd
+    # an input that is not in the tree but an output of the module (ARCHIVE
+    # of the .pyc stage0pycc writes) is that output
+    for cmd in m.commands:
+        for k, i in enumerate(cmd.inputs):
+            gen = "$(BUILD_ROOT)/" + i
+            if not i.startswith("$(") and gen in outputs and not os.path.exists(os.path.join(root, i)):
+                cmd.inputs[k] = gen
     for cmd in m.commands:
         if cmd.macro in COPY_MACROS:
             continue
