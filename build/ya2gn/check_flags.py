@@ -59,12 +59,7 @@ class Flags:
         self.memo = {}
 
     def peers(self, m):
-        out = []
-        for p in m.peerdirs:
-            got = self.g.peer(m, p)
-            if got is not None:
-                out.append(got)
-        return out
+        return self.g.peers(m)
 
     def global_part(self, m, stack=()):
         """(includes, defines) m gives to everything that depends on it."""
@@ -107,10 +102,7 @@ def main():
         if (m.path, m.module) in seen:
             continue
         seen[(m.path, m.module)] = m
-        for p in m.peerdirs:
-            got = g.peer(m, p)
-            if got is not None:
-                todo.append(got)
+        todo.extend(g.peers(m))
     fl = Flags(g, root)
     compared = 0
     same = 0

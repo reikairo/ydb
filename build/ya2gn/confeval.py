@@ -334,9 +334,17 @@ class Conf:
         self._expanded[name] = got
         return got
 
-    def module_chain(self, name):
-        """The definitions of module `name` and its bases, the base first."""
+    def module_chain(self, name, multimodule=None):
+        """The definitions of module `name` and its bases, the base first.
+        A variant of a multimodule is looked up in it: variant names repeat
+        (PY3 of PY23_LIBRARY and of PY23_NATIVE_LIBRARY differ)."""
         chain = []
+        if multimodule in self.multimodules:
+            for sub in self.multimodules[multimodule].body:
+                if isinstance(sub, yaconf.Module) and sub.name == name:
+                    chain.append(sub)
+                    name = sub.base
+                    break
         while name:
             m = self.modules.get(name)
             if m is None or m in chain:

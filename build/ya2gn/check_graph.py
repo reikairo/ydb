@@ -78,10 +78,7 @@ def main():
         if (m.path, m.module) in seen:
             continue
         seen[(m.path, m.module)] = m
-        for p in m.peerdirs:
-            got = g.peer(m, p)
-            if got is not None:
-                todo.append(got)
+        todo.extend(g.peers(m))
     mine = collections.defaultdict(set)
     for m in seen.values():
         mine[m.path] |= model_sources(m, root)

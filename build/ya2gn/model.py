@@ -84,6 +84,7 @@ class Module:
     node_type: str       # Library, Program, Bundle... (.NODE_TYPE)
     sources: list = field(default_factory=list)
     peerdirs: list = field(default_factory=list)
+    self_peers: list = field(default_factory=list)  # variants of the same multimodule it depends on (.PEERDIRSELF)
     addincl: list = field(default_factory=list)    # [(dir, 'local'|'global'|'one_level', lang)]
     srcdirs: list = field(default_factory=list)
     flags: dict = field(default_factory=dict)
@@ -251,6 +252,11 @@ def build(ev, root):
             m.recurse.extend(os.path.normpath(os.path.join(moddir, a)) for a in c.args)
         elif name not in _HANDLED and not c.op:
             m.leaves[name] = m.leaves.get(name, 0) + 1
+    m.self_peers = (ev.props.get(".PEERDIRSELF") or [""])[-1].split()
+    # the variable PEERDIR: SET_APPEND(PEERDIR ...) and PEERDIR+= of the conf
+    for a in ev.vars.get("PEERDIR", "").split():
+        if a not in ("ADDINCL", "GLOBAL") and "$" not in a and a not in m.peerdirs:
+            m.peerdirs.append(a)
     outputs = {}
     for cmd in m.commands:
         for o in cmd.outputs:

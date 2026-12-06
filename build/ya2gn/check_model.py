@@ -51,6 +51,17 @@ class Graph:
                 return m
         return None
 
+    def peers(self, m):
+        """The modules m depends on: its PEERDIRs and .PEERDIRSELF variants."""
+        out = []
+        for p in m.peerdirs:
+            got = self.peer(m, p)
+            if got is not None:
+                out.append(got)
+        for v in m.self_peers:
+            out.extend(x for x in self.models(m.path) if x.module == v)
+        return out
+
 
 def main():
     root = os.path.abspath(sys.argv[1])

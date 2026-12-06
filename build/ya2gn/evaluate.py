@@ -638,7 +638,26 @@ class Evaluator:
 
     def call(self, st, path, scope):
         args = [self.expand(unescape_arg(a.text, a.quoted), scope) for a in st.args]
-        self.invoke(st.name, args, path, st.line, scope, ())
+        name = st.name
+        if scope.module:
+            # a module renames (.ALIASES=SRCS=GLOBAL_SRCS) or drops (.IGNORED)
+            # macros of its ya.make; an alias is taken before .IGNORED
+            # (YQL_UDF_STATIC: PEERDIR is both, the peers are collected)
+            aliases = self.module_list(scope, ".ALIASES")
+            alias = dict(a.split("=", 1) for a in aliases if "=" in a)
+            if name in alias:
+                name = alias[name]
+            elif name in self.module_list(scope, ".IGNORED"):
+                scope.calls.append(ECall(name, args, path, st.line, (".IGNORED",), expanded=True))
+                return
+        self.invoke(name, args, path, st.line, scope, ())
+
+    def module_list(self, scope, prop):
+        """The words of a module property over its chain (.ALIASES, .IGNORED)."""
+        out = []
+        for v in scope.props.get(prop, ()):
+            out.extend(v.split())
+        return out
 
     def invoke(self, name, args, path, line, scope, via):
         if name == "INCLUDE":
@@ -730,7 +749,7 @@ class Evaluator:
         scope.module = name
         scope.module_args = list(args)
         ec.expanded = True
-        chain = self.conf.module_chain(name)
+        chain = self.conf.module_chain(name, scope.multimodule)
         for m in chain:
             for it in m.body:
                 if isinstance(it, yaconf.Assign) and it.name.startswith("."):
@@ -767,6 +786,11 @@ class Evaluator:
         """END() or the end of the file: the conditional calls whose
         conditions hold now are made, and the conditional assignments that
         count are reported as calls."""
+        if scope.module and not scope.epilogue_done:
+            # .EPILOGUE: a macro the module calls at its end
+            scope.epilogue_done = True
+            for name in (scope.props.get(".EPILOGUE") or [""])[-1].split():
+                self.invoke(name, [], path, line, scope, (".EPILOGUE",))
         while scope.deferred or scope.cond_assigns:
             deferred, scope.deferred = scope.deferred, []
             for it, frame, conds, cpath, cline, via in deferred:
@@ -948,6 +972,7 @@ class _Scope:
         self.deferred = []          # conditional calls, made at END()
         self.cond_assigns = []      # conditional assignments, reported at END()
         self.gen = 0                # changes with every assignment
+        self.epilogue_done = False
         self.conf_cache = {}        # name -> (gen, conf value in the module)
         moddir = os.path.dirname(rel)
         root = ev.root.rstrip("/")
