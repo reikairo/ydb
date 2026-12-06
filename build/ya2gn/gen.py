@@ -538,6 +538,10 @@ class Generator:
         main.add("public_deps", gen_deps)
         main.add("public_deps", deps)
         main.add("deps", [":" + s.name for s in subs])
+        plugin = m.vars.get("_AR_PLUGIN", "").strip()
+        if main.kind == "static_library" and plugin:
+            # AR_PLUGIN(name): a script ya runs on the archive (ar.py)
+            main.add("arflags", ['"--ya-ar-plugin=" + rebase_path("//%s/%s", root_build_dir)' % (m.path, plugin)])
         if main.kind == "executable":
             # where ya puts a program: $(BUILD_ROOT)/<dir>/<REALPRJNAME>, the
             # path the commands run it by

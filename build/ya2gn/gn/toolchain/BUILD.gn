@@ -76,7 +76,9 @@ toolchain("clang") {
   }
 
   tool("alink") {
-    command = "rm -f {{output}} && $ar --format=$_ar_format rcs {{output}} {{inputs}}"
+    # ar.py runs the AR_PLUGIN of the module after the archiver (arflags)
+    _ar = "python3 " + rebase_path("//build/ya2gn/ar.py", root_build_dir)
+    command = "$_ar {{output}} {{arflags}} -- $ar --format=$_ar_format rcs {{output}} {{inputs}}"
     description = "AR {{output}}"
     outputs = [ "{{target_out_dir}}/{{target_output_name}}{{output_extension}}" ]
     default_output_extension = ".a"

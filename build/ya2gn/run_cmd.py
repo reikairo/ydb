@@ -54,9 +54,12 @@ def main():
         if c["args"] and c["args"][0] in ("clang", "clang++"):
             c["args"][0] = "$(CLANG_ROOT)/bin/" + c["args"][0]
         args = []
-        for x in c["args"]:
+        for i, x in enumerate(c["args"]):
             args.append(sub(x))
-            if x in ("$(CLANG_ROOT)/bin/clang", "$(CLANG_ROOT)/bin/clang++"):
+            # not after an option (objcopy.py --compiler CLANG: the value of
+            # the option, the script takes no compiler flags)
+            if x in ("$(CLANG_ROOT)/bin/clang", "$(CLANG_ROOT)/bin/clang++") and \
+                    not (i > 0 and c["args"][i - 1].startswith("-")):
                 args.extend(shlex.split(a.cc_flags))
         cwd = sub(c["cwd"]) if c.get("cwd") else roots["$(BUILD_ROOT)"]
         env = dict(os.environ)
