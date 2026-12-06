@@ -125,6 +125,10 @@ def _root_rel(path, root, moddir):
 
 
 def _input_path(text, root, moddir, srcdirs):
+    if text.startswith("${ARCADIA_BUILD_ROOT}/"):
+        text = "$(BUILD_ROOT)/" + text[len("${ARCADIA_BUILD_ROOT}/"):]
+    elif text.startswith("${ARCADIA_ROOT}/"):
+        text = "$(SOURCE_ROOT)/" + text[len("${ARCADIA_ROOT}/"):]
     if text.startswith("$(BUILD_ROOT)/"):
         return text
     if text.startswith("$(SOURCE_ROOT)/"):
@@ -346,6 +350,7 @@ def build(ev, root):
 
 
 _ROOTREL_RE = re.compile(r'\$\{rootrel;input:"([^"]*)"\}')
+_QUOTED_VALUE_RE = re.compile(r'^([^="]*)="(.*)"$', re.S)
 _RESOURCE_FLAGS = ("DONT_PARSE", "DONT_COMPRESS", "FORCE_TEXT")
 
 
@@ -361,8 +366,11 @@ def resource_command(args, root, moddir, srcdirs):
     while i < len(words):
         if words[i] == "-":
             if i + 1 < len(words):
-                kvs.append(_ROOTREL_RE.sub(lambda mm: _input_path(mm.group(1), root, moddir, srcdirs),
-                                           words[i + 1]))
+                kv = _ROOTREL_RE.sub(lambda mm: _input_path(mm.group(1), root, moddir, srcdirs), words[i + 1])
+                # the quotes of a value are dropped as for any argument
+                # (py/no_check_imports/ID="masks" -> ...=masks in the ya graph)
+                kv = _QUOTED_VALUE_RE.sub(r"\1=\2", kv)
+                kvs.append(kv)
             i += 2
             continue
         if i + 1 < len(words):

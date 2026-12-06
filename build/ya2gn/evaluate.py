@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 
 import confeval
 import macros
+import pyplugins
 import yaconf
 import yamake
 
@@ -191,12 +192,7 @@ def _plugin_llvm_bc(args, ev, scope):
     for x in files:
         # rootrel_arc_src of _common.py: a file not in the module directory
         # stays as written (ya graph: $(BUILD_ROOT)/yt_codec_bc.cpp.16.bc)
-        if x.startswith("${ARCADIA_ROOT}/") or x.startswith(ev.root.rstrip("/") + "/"):
-            rel = os.path.relpath(x.replace("${ARCADIA_ROOT}", ev.root), ev.root)
-        elif os.path.exists(os.path.join(ev.root, moddir, x)):
-            rel = os.path.normpath(os.path.join(moddir, x))
-        else:
-            rel = x
+        rel = pyplugins.rootrel_arc_src(x, pyplugins._Unit(ev, scope))
         bc = "$(BUILD_ROOT)/" + rel + obj_suf + ".bc"
         if not flags["NO_COMPILE"]:
             macro = ("LLVM_COMPILE_C" if x.endswith(".c") else
@@ -221,6 +217,7 @@ def _plugin_llvm_bc(args, ev, scope):
 # macros of build/plugins (Python in ymake), reimplemented: name -> function
 # of the arguments giving the calls it makes
 PLUGINS = {
+    **pyplugins.PLUGINS,
     "COPY": _plugin_copy,
     "RESOURCE_FILES": _plugin_resource_files,
     "LLVM_BC": _plugin_llvm_bc,
@@ -630,8 +627,22 @@ class Evaluator:
         ec = ECall(name, args, path, line, via)
         scope.calls.append(ec)
         plugin = PLUGINS.get(name)
+        if (plugin is not None and self.conf is not None and via and via[0] in self.conf.modules
+                and not scope.epilogue_done):
+            # a plugin called by a module body runs at the end of the module:
+            # it reads what the ya.make sets (_REGISTER_NO_CHECK_IMPORTS of
+            # _BASE_UNIT and NO_CHECK_IMPORTS(...) in the ya.make)
+            scope.calls.pop()
+            scope.late_plugins.append((name, args, path, line, via))
+            return
         if plugin is not None and self.conf is not None:
             ec.expanded = True
+            # a macro with a conf body too (PY_SRCS: DEFAULT(MODULE_TAG PY3) and
+            # peer policies): the body first, then the plugin
+            m = self.pick(name, args) if name in self.conf.macros else None
+            if m is not None and m.body:
+                frame = macros.bind(macros.parse_params(m.params), args)
+                self.macro_body(m.body, frame, path, line, scope, via + (name,))
             for sub_name, sub_args in plugin(args, self, scope):
                 self.invoke(sub_name, sub_args, path, line, scope, via + (name,))
             return
@@ -725,6 +736,9 @@ class Evaluator:
         if scope.module and not scope.epilogue_done:
             # .EPILOGUE: a macro the module calls at its end
             scope.epilogue_done = True
+            late, scope.late_plugins = scope.late_plugins, []
+            for name, args, cpath, cline, via in late:
+                self.invoke(name, args, cpath, cline, scope, via)
             for name in (scope.props.get(".EPILOGUE") or [""])[-1].split():
                 self.invoke(name, [], path, line, scope, (".EPILOGUE",))
         while scope.deferred or scope.cond_assigns:
@@ -911,6 +925,7 @@ class _Scope:
         self.cond_assigns = []      # conditional assignments, reported at END()
         self.gen = 0                # changes with every assignment
         self.epilogue_done = False
+        self.late_plugins = []      # plugin calls of module bodies, made at the end
         self.conf_cache = {}        # name -> (gen, conf value in the module)
         moddir = os.path.dirname(rel)
         root = ev.root.rstrip("/")
