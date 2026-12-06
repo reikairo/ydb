@@ -17,7 +17,30 @@ import yaconf
 import yamake
 
 
+def _os_variables(os_name):
+    """build/ymake_conf.py Platform.os_variables (os 'linux' or 'macos')."""
+    out = [os_name.upper(), "OS_" + os_name.upper()]
+    if os_name == "macos":
+        out += ["DARWIN", "OS_DARWIN"]
+    return out
+
+
+def _arch_variables(os_name, arch):
+    """build/ymake_conf.py Platform.arch_variables (arch 'x86_64' or 'arm64')."""
+    if arch == "x86_64":
+        return ["ARCH_X86_64"]
+    # arm64 is armv8: ARCH_ARM64 and ARCH_ARM; linux armv8 and macos arm64
+    # are also ARCH_AARCH64
+    return ["ARCH_ARM64", "ARCH_ARM", "ARCH_AARCH64"]
+
+
 def _platform(os_name, arch):
+    """The variables build/ymake_conf.py emits for a native build on
+    `os_name` ('linux' or 'macos') and `arch` ('x86_64' or 'arm64'), and the
+    fixed facts of the toolchain GN builds with (clang 20, open source, no
+    sanitizer)."""
+    compat = "DARWIN" if os_name == "macos" else os_name.upper()
+    canon = ("darwin" if os_name == "macos" else os_name) + ("" if arch == "x86_64" else "-" + arch)
     v = {
         "OPENSOURCE": "yes",
         "CLANG": "yes",
@@ -30,44 +53,84 @@ def _platform(os_name, arch):
         "USE_SSE4": "yes" if arch == "x86_64" else "no",
         "PYTHON3": "yes",
         "PYTHON2": "no",
-        "HOST_OS_" + os_name.upper(): "yes",
         "_RUST_MODE": "",
-        # build/ymake_conf.py print_target_settings, compilers, linkers
-        "TARGET_PLATFORM": os_name.upper(),
-        "HOST_PLATFORM": os_name.upper(),
-        "CANONIZED_TARGET_PLATFORM": os_name if arch == "x86_64" else os_name + "-" + arch,
+        # print_target_settings, print_host_settings, compilers, linkers
+        "TARGET_PLATFORM": compat,
+        "HOST_PLATFORM": compat,
+        "CANONIZED_TARGET_PLATFORM": canon,
+        "CANONIZED_HOST_PLATFORM": canon,
         "HARDWARE_ARCH": "64",
         "HARDWARE_TYPE": arch,
         "COMPILER_ID": "CLANG",
         "COMPILER_VERSION": "20",
         "_DEFAULT_LINKER_ID": "lld",
     }
-    v[os_name.upper()] = "yes"
-    v["OS_" + os_name.upper()] = "yes"
-    if arch == "x86_64":
-        v["ARCH_X86_64"] = "yes"
-        v["HOST_ARCH_X86_64"] = "yes"
-    else:
-        v["ARCH_ARM64"] = "yes"
-        v["ARCH_AARCH64"] = "yes"
-        v["HOST_ARCH_ARM64"] = "yes"
-        v["HOST_ARCH_AARCH64"] = "yes"
-    if os_name == "darwin":
-        v["OS_MACOS"] = "yes"
+    for name in _os_variables(os_name) + _arch_variables(os_name, arch):
+        v[name] = "yes"
+        v["HOST_" + name] = "yes"
     return v
 
 
 PLATFORMS = {
     "linux-x86_64": _platform("linux", "x86_64"),
     "linux-aarch64": _platform("linux", "arm64"),
-    "darwin-x86_64": _platform("darwin", "x86_64"),
-    "darwin-arm64": _platform("darwin", "arm64"),
+    "darwin-x86_64": _platform("macos", "x86_64"),
+    "darwin-arm64": _platform("macos", "arm64"),
 }
 
 # the -D flags of the GN build: tools are built from source (the open source
 # tree has no build/prebuilt)
 OVERRIDES = {
     "USE_PREBUILT_TOOLS": "no",
+}
+
+def _plugin_copy(args):
+    """COPY of build/plugins/cp.py: COPY_FILE of each file."""
+    words = " ".join(args).split()
+    single = {"RESULT": "", "FROM": "", "DESTINATION": ""}
+    flags = {"KEEP_DIR_STRUCT": False, "AUTO": False, "WITH_CONTEXT": False}
+    output_includes = []
+    files = []
+    i = 0
+    current = None
+    while i < len(words):
+        w = words[i]
+        if w in single:
+            single[w] = words[i + 1] if i + 1 < len(words) else ""
+            i += 2
+            current = None
+            continue
+        if w in flags:
+            flags[w] = True
+            current = None
+        elif w == "OUTPUT_INCLUDES":
+            current = output_includes
+        elif current is not None:
+            current.append(w)
+        else:
+            files.append(w)
+        i += 1
+    out = []
+    targets = []
+    for source in files:
+        parts = source.split("/")
+        rel = "/".join(parts[:-1]) if flags["KEEP_DIR_STRUCT"] else ""
+        src = os.path.join(single["FROM"], rel, parts[-1])
+        dst = os.path.join(single["DESTINATION"], rel, parts[-1])
+        targets.append(dst)
+        out.append(("COPY_FILE", ([] if flags["WITH_CONTEXT"] else ["TEXT"]) + [src, dst]
+                    + ["OUTPUT_INCLUDES"] + output_includes
+                    + (["OUTPUT_INCLUDES", src] if flags["WITH_CONTEXT"] else [])
+                    + (["AUTO"] if flags["AUTO"] else [])))
+    if single["RESULT"]:
+        out.append(("SET", [single["RESULT"]] + targets))
+    return out
+
+
+# macros of build/plugins (Python in ymake), reimplemented: name -> function
+# of the arguments giving the calls it makes
+PLUGINS = {
+    "COPY": _plugin_copy,
 }
 
 # the calls whose conf macro is not expanded: the module model implements
@@ -384,6 +447,12 @@ class Evaluator:
                 self.assign(scope, a, "=", "no")
         ec = ECall(name, args, path, line, via)
         scope.calls.append(ec)
+        plugin = PLUGINS.get(name)
+        if plugin is not None and self.conf is not None:
+            ec.expanded = True
+            for sub_name, sub_args in plugin(args):
+                self.invoke(sub_name, sub_args, path, line, scope, via + (name,))
+            return
         if name == "END":
             self.module_end(path, line, scope)
         if self.conf is not None and name not in self.conf.macros and (

@@ -50,6 +50,8 @@ class Source:
     path: str            # relative to the root; a generated file: $(BUILD_ROOT)/...
     is_global: bool = False
     generated: bool = False
+    flags: list = field(default_factory=list)   # SRC(file flags...)
+    origin: str = ""      # a copy (COPY_FILE AUTO): the file copied, from the root
 
 
 @dataclass
@@ -81,6 +83,9 @@ class Module:
     unresolved: list = field(default_factory=list)  # sources found nowhere
     leaves: dict = field(default_factory=dict)      # other leaf calls -> count
 
+
+# macros whose call copies a file; with AUTO the copy is a source
+COPY_MACROS = ("COPY_FILE", "COPY_FILE_WITH_CONTEXT")
 
 # calls the model reads or that do not matter for the build graph
 _HANDLED = {
@@ -137,6 +142,8 @@ def build(ev, root):
     m = Module(ev.path and moddir, ev.platform, ev.module, ev.multimodule,
                ev.vars.get("REALPRJNAME", ""), node, props=ev.props)
     srcs_args = []
+    single = []     # _SRC(ext file flags...) of SRC(), SRC_C_AVX2()...
+    copies = []     # COPY_FILE(...) arguments
     for c in ev.calls:
         name = c.name
         if name == ".CMD" and c.via:
@@ -145,6 +152,12 @@ def build(ev, root):
                 m.commands.append(Command(c.via[-1], c.args[0], c.frame, outs, auto))
             continue
         if name.startswith("."):
+            continue
+        if name == "_SRC" and len(c.args) >= 2:
+            single.append(c.args)
+            continue
+        if name in COPY_MACROS:
+            copies.append(c.args)
             continue
         if c.expanded:
             continue
@@ -199,6 +212,31 @@ def build(ev, root):
             ext = o.rsplit(".", 1)[-1] if "." in o else ""
             if ext in SOURCE_EXTS:
                 m.sources.append(Source(_gen_path(o, moddir), False, True))
+    for args in copies:
+        # COPY_FILE(File Dest [AUTO] [TEXT] [OUTPUT_INCLUDES...] [INDUCED_DEPS...])
+        words = [a for a in args if a not in ("TEXT",)]
+        auto = "AUTO" in words
+        pos = []
+        skip = False
+        for a in words:
+            if a in ("OUTPUT_INCLUDES", "INDUCED_DEPS"):
+                skip = True
+                continue
+            if a == "AUTO":
+                skip = False
+                continue
+            if not skip:
+                pos.append(a)
+        if len(pos) >= 2 and auto:
+            src, dst = pos[0], pos[1]
+            ext = dst.rsplit(".", 1)[-1] if "." in dst else ""
+            if ext in SOURCE_EXTS:
+                origin = _find(src, root, moddir) or src
+                m.sources.append(Source(_gen_path(dst, moddir), False, True, origin=origin))
+    for args in single:
+        src = _resolve(args[1], False, root, moddir, m.srcdirs, outputs, m)
+        src.flags = list(args[2:])
+        m.sources.append(src)
     for args in srcs_args:
         glob = False
         for a in args:
@@ -218,6 +256,18 @@ def build(ev, root):
         if v in ev.vars:
             m.vars[v] = ev.vars[v]
     return m
+
+
+def _find(path, root, moddir):
+    """An existing file named by `path`: absolute under the root, else
+    relative to the module directory, else to the root."""
+    if path.startswith(root.rstrip("/") + "/"):
+        return os.path.normpath(path[len(root.rstrip("/")) + 1:])
+    for d in (moddir, ""):
+        rel = os.path.normpath(os.path.join(d, path)) if d else os.path.normpath(path)
+        if os.path.exists(os.path.join(root, rel)):
+            return rel
+    return None
 
 
 def _gen_path(out, moddir):
