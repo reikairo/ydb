@@ -144,6 +144,7 @@ class Generator:
         self.reached = collections.defaultdict(lambda: collections.defaultdict(list))
         self.skipped = collections.Counter()
         self.owner = {p: {} for p in PLATFORMS}    # generated file -> label of its action
+        self.flags_memo = {}
         self.no_rule = collections.Counter()       # generated inputs no action makes, by macro
         self.no_tool = collections.Counter()       # tool directories without a program
         self.lang_memo = {}
@@ -203,12 +204,54 @@ class Generator:
 
     def lang_includes(self, m, lang):
         """The directories of ADDINCL FOR <lang> a command of m sees: its own
-        and the GLOBAL ones of its peers, transitively."""
+        and the GLOBAL ones of its peers, transitively. For C (_C__INCLUDE,
+        the C/C++ compilations) the ADDINCL without FOR, after the roots:
+        own, ONE_LEVEL of the direct peers, GLOBAL of all peers."""
+        if lang == "c":
+            return self.c_includes(m)
         own = [check_flags.norm_dir(d, self.root) for d, scope, l in m.addincl if l.lower() == lang]
         out = list(own)
         for d in self._lang_global(m, lang, ()):
             if d not in out:
                 out.append(d)
+        return out
+
+    def c_includes(self, m):
+        out = ["$(BUILD_ROOT)", "$(SOURCE_ROOT)"]
+
+        def add(d):
+            d = check_flags.norm_dir(d, self.root)
+            if d not in out:
+                out.append(d)
+
+        for d, scope, l in m.addincl:
+            if not l:
+                add(d)
+        for p in self.graphs[m.platform].peers(m):
+            if p is not m:
+                for d, scope, l in p.addincl:
+                    if not l and scope == "one_level":
+                        add(d)
+        for d in self._lang_global(m, "", ()):
+            add(d)
+        return out
+
+    def peer_global_flags(self, m, var, stack):
+        """The flags of the _GLOBAL variable `var` of m's peers, transitively."""
+        key = (m.platform, m.path, m.module, var)
+        got = self.flags_memo.get(key)
+        if got is not None:
+            return got
+        if key in stack:
+            return []
+        out = []
+        for p in self.graphs[m.platform].peers(m):
+            if p is m:
+                continue
+            for f in list(p.flags.get(var, [])) + self.peer_global_flags(p, var, stack + (key,)):
+                if f not in out:
+                    out.append(f)
+        self.flags_memo[key] = out
         return out
 
     def _lang_global(self, m, lang, stack):
@@ -273,6 +316,14 @@ class Generator:
                     args.extend(x.replace(mi.group(0), d) for d in includes[lang])
                     continue
                 args.append(x)
+            if args and args[0] in ("clang", "clang++"):
+                # the _GLOBAL flags of the peers, which ymake adds to the
+                # module's own (USER_CFLAGS_GLOBAL...)
+                lang_var = "USER_CXXFLAGS_GLOBAL" if args[0] == "clang++" else "USER_CONLYFLAGS_GLOBAL"
+                extra = [f for var in ("USER_CFLAGS_GLOBAL", lang_var)
+                         for f in self.peer_global_flags(m, var, ())
+                         if f not in args and not model.UNSET_RE.search(f)]
+                args[1:1] = extra
             cmds.append(dict(seg, args=args))
         spec = json.dumps({"outputs": c.outputs, "cmds": cmds}, sort_keys=True)
         a.attrs["args"] = ['"--source-root"', 'rebase_path("//")',
@@ -280,6 +331,7 @@ class Generator:
                            '"--root"', '"JDK_ROOT=$jdk_root"',
                            '"--root"', '"CLANG_ROOT=$clang_bin_path/.."',
                            '"--root"', '"TARGET_TRIPLE=$ya_target_triple"',
+                           '"--cc-flags=$ya_cc_flags"',
                            gn_string(spec)]
         return a
 
@@ -521,6 +573,8 @@ def _list(attr, op, items, indent):
         return "%s%s %s %s\n" % (indent, attr, op, items[0])
     if attr in LABEL_ATTRS:
         items = [gn_string(i) for i in items]
+    # an option and its argument (model.join_flag_args): two strings
+    items = [i.replace(model.FLAG_ARG_SEP, '", "') for i in items]
     if not items:
         return "%s%s %s []\n" % (indent, attr, op)
     if len(items) == 1:

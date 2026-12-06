@@ -47,6 +47,16 @@ if (current_os == "mac") {
   ya_target_triple = "x86_64-linux-gnu"
 }
 
+# the sysroot flags of the toolchain, for the compilations commands of the
+# conf run (run_cmd.py --cc-flags)
+if (current_os == "mac") {
+  ya_cc_flags = "--sysroot=$mac_sdk_path -isysroot $mac_sdk_path"
+} else if (linux_sysroot != "") {
+  ya_cc_flags = "--sysroot=$linux_sysroot"
+} else {
+  ya_cc_flags = ""
+}
+
 # the targets add their configs to an empty list
 foreach(_type,
         [

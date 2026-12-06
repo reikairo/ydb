@@ -127,6 +127,9 @@ def overrides(root):
         if os.path.exists(path):
             out.update(_ya_conf_flags(path))
     out.setdefault("USE_PREBUILT_TOOLS", "no")
+    # ya builds the target platform without PIC (-DFORCE_NO_PIC=yes unless
+    # --pic; only its host tools are PIC): objects are x.o, not x.pic.o
+    out.setdefault("FORCE_NO_PIC", "yes")
     return out
 
 

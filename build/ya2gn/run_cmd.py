@@ -3,19 +3,24 @@
 command lines model.render_argv makes, the tools and include lists filled
 in by gen.py).
 
-Usage: run_cmd.py --source-root DIR --build-root DIR [--root NAME=PATH]... SPEC
+Usage: run_cmd.py --source-root DIR --build-root DIR [--root NAME=PATH]...
+                  [--cc-flags FLAGS] SPEC
 
 SPEC is JSON: {"outputs": [path], "cmds": [{"args": [str], "cwd": str or
 null, "stdout": str or null, "env": {str: str}}]}. In every string
 $(SOURCE_ROOT), $(BUILD_ROOT) and $(NAME) of --root are replaced;
 $(PYTHON3_ROOT)/bin/python3 is this python. The commands run one after the
 other in the build root unless cwd says otherwise; the directories of the
-outputs are made first.
+outputs are made first. A command running clang or clang++ (the
+C_COMPILER/CXX_COMPILER of the conf) runs the one in $(CLANG_ROOT)/bin; the
+clang of $(CLANG_ROOT) gets --cc-flags (the sysroot of the GN toolchain)
+after it, also when a wrapper runs it (LLVM_BC: clang_wrapper.py).
 """
 
 import argparse
 import json
 import os
+import shlex
 import subprocess
 import sys
 
@@ -25,6 +30,7 @@ def main():
     ap.add_argument("--source-root", required=True)
     ap.add_argument("--build-root", required=True)
     ap.add_argument("--root", action="append", default=[])
+    ap.add_argument("--cc-flags", default="")
     ap.add_argument("spec")
     a = ap.parse_args()
     roots = {
@@ -45,7 +51,13 @@ def main():
     for o in spec.get("outputs", []):
         os.makedirs(os.path.dirname(sub(o)), exist_ok=True)
     for c in spec["cmds"]:
-        args = [sub(x) for x in c["args"]]
+        if c["args"] and c["args"][0] in ("clang", "clang++"):
+            c["args"][0] = "$(CLANG_ROOT)/bin/" + c["args"][0]
+        args = []
+        for x in c["args"]:
+            args.append(sub(x))
+            if x in ("$(CLANG_ROOT)/bin/clang", "$(CLANG_ROOT)/bin/clang++"):
+                args.extend(shlex.split(a.cc_flags))
         cwd = sub(c["cwd"]) if c.get("cwd") else roots["$(BUILD_ROOT)"]
         env = dict(os.environ)
         env["ARCADIA_ROOT_DISTBUILD"] = roots["$(SOURCE_ROOT)"]

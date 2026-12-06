@@ -223,6 +223,16 @@ RESOURCE_TOOLS = {
 _LANG_INCLUDE_RE = re.compile(r"\$\{?_([A-Z]+)__INCLUDE\}?")
 
 
+def _input_ref_path(ref, root, moddir, srcdirs):
+    """An input as $(SOURCE_ROOT)/x, or $(BUILD_ROOT)/x if a command makes it."""
+    path = _input_path(ref, root, moddir, srcdirs)
+    if path.startswith("$("):
+        return path
+    if not os.path.exists(os.path.join(root, path)):
+        return "$(BUILD_ROOT)/" + path
+    return "$(SOURCE_ROOT)/" + path
+
+
 def render_argv(words, main, root, moddir, srcdirs, from_srcs=False):
     """The commands of the words of an evaluated .CMD as ya runs them (the
     ya graph): `&&` separates commands; ${input:X} is $(SOURCE_ROOT)/X or
@@ -231,7 +241,14 @@ def render_argv(words, main, root, moddir, srcdirs, from_srcs=False):
     by gen.py); ${cwd:X} sets the directory of the command (rootdir: the
     source root) and ${stdout:X} its output, neither is an argument; hide
     and kv words are left out. A reference glued to text (--x=${output:Y})
-    keeps the text."""
+    keeps the text. A plain argument naming an input of the command
+    (RUN_PYTHON3(gen.py x.txt IN x.txt)) is that input's path, as ymake
+    resolves it."""
+    inputs = {}
+    for w in words:
+        ref = w.ref if w.ref is not None else w.text
+        if w.has("input") and not w.has("tool") and not w.has("output") and ref and not ref.startswith("$"):
+            inputs.setdefault(ref, _input_ref_path(ref, root, moddir, srcdirs))
     segs = [{"args": [], "cwd": None, "stdout": None, "env": {}}]
     for w in words:
         if w.has("hide") or w.has("kv"):
@@ -277,7 +294,7 @@ def render_argv(words, main, root, moddir, srcdirs, from_srcs=False):
         if rendered is not None:
             arg = t.replace(ref, rendered, 1) if ref in t else rendered
         else:
-            arg = t
+            arg = inputs.get(t, t)
         for name, ph in RESOURCE_TOOLS.items():
             arg = arg.replace("${%s}" % name, ph).replace("$" + name, ph)
         arg = _LANG_INCLUDE_RE.sub(lambda m: "$(INCLUDE:%s)" % m.group(1).lower(), arg)
@@ -446,8 +463,33 @@ def build(ev, root):
                 if [p.replace('"', "") for p in got[k:k + len(pieces)]] == pieces:
                     got[k:k + len(pieces)] = [f]
                 k += 1
-        m.compile[lang] = got
+        m.compile[lang] = join_flag_args(got)
     return m
+
+
+# the compiler options whose argument is the next word: an option and its
+# argument are one flag (FLAG_ARG_SEP between them), so that comparing and
+# deduplicating flags never separates them (-Xclang -fdebug-compilation-dir
+# -Xclang /tmp has the same option twice)
+FLAG_ARG_OPTIONS = {
+    "-Xclang", "-mllvm", "-Xlinker", "-Xpreprocessor", "-Xassembler",
+    "-include", "-imacros", "-isystem", "-iquote", "-idirafter",
+    "-arch", "-target", "-x",
+}
+FLAG_ARG_SEP = "\x1f"
+
+
+def join_flag_args(words):
+    out = []
+    i = 0
+    while i < len(words):
+        if words[i] in FLAG_ARG_OPTIONS and i + 1 < len(words):
+            out.append(words[i] + FLAG_ARG_SEP + words[i + 1])
+            i += 2
+        else:
+            out.append(words[i])
+            i += 1
+    return out
 
 
 _PROBE = "__ya2gn_probe__"
