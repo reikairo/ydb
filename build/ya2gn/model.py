@@ -433,8 +433,20 @@ def build(ev, root):
     for v in MODEL_VARS:
         if v in ev.vars:
             m.vars[v] = ev.vars[v]
+    # the command evaluator drops the quotes of a word (-DX="v" -> -DX=v);
+    # the flag variables keep them as the ya graph does
+    # and splits a quoted value with spaces (-DG="a | b" -> -DG=a, |, b)
+    quoted = [f for fs in m.flags.values() for f in fs if '"' in f]
     for lang in ("cpp", "c"):
-        m.compile[lang] = compile_flags(ce, lang, root)
+        got = compile_flags(ce, lang, root)
+        for f in quoted:
+            pieces = f.replace('"', "").split()
+            k = 0
+            while k + len(pieces) <= len(got):
+                if [p.replace('"', "") for p in got[k:k + len(pieces)]] == pieces:
+                    got[k:k + len(pieces)] = [f]
+                k += 1
+        m.compile[lang] = got
     return m
 
 
