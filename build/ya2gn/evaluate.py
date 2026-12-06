@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 import confeval
 import macros
 import pyplugins
+import toolchain
 import yaconf
 import yamake
 
@@ -81,6 +82,14 @@ PLATFORMS = {
     "linux-aarch64": _platform("linux", "arm64"),
     "darwin-x86_64": _platform("macos", "x86_64"),
     "darwin-arm64": _platform("macos", "arm64"),
+}
+
+# the compiler and linker part of ymake_conf.py, after the core conf
+TOOLCHAINS = {
+    "linux-x86_64": toolchain.items("linux", "x86_64"),
+    "linux-aarch64": toolchain.items("linux", "arm64"),
+    "darwin-x86_64": toolchain.items("macos", "x86_64"),
+    "darwin-arm64": toolchain.items("macos", "arm64"),
 }
 
 # the -D flags of the GN build: tools are built from source (the open source

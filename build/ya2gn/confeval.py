@@ -200,7 +200,7 @@ class Conf:
     fixed like `ya make -DNAME=VALUE`: assignments in the conf do not
     change them."""
 
-    def __init__(self, root, platform, parse_cache=None, overrides=None):
+    def __init__(self, root, platform, parse_cache=None, overrides=None, toolchain=()):
         self.root = root
         self.conf_root = os.path.join(root, "build")
         self.overrides = dict(overrides or {})
@@ -218,6 +218,15 @@ class Conf:
         self.cache = parse_cache if parse_cache is not None else {}
         self._expanded = {}
         self._import("${CONF_ROOT}/ymake.core.conf")
+        # what ymake_conf.py prints after the core: the compiler and linker
+        # variables and their conf files (toolchain.items)
+        late = []
+        for name, op, value in toolchain:
+            if name == "@import":
+                late.append(yaconf.Import(op, 0))
+            else:
+                late.append(yaconf.Assign(name, op, value, 0))
+        self._items(late)
 
     # -- loading --------------------------------------------------------
 
