@@ -25,7 +25,8 @@ directory, the others <dir>_<variant>):
 The flags every module of a platform starts its flag list with are
 config("compile") of //build/ya2gn/gn, those it ends it with
 config("compile_tail"); the middle is the module's (the order counts).
-A program links its archives in ya's order (link.py, <name>.link_order). The -D flags of the build are the [flags] of the ya.conf
+A program links its archives in ya's order (link.py, <name>.link_order).
+The -D flags of the build are the [flags] of the ya.conf
 files of the tree (evaluate.overrides).
 
 Usage: gen.py ROOT OUT DIR...   (writes OUT/<dir>/BUILD.gn)
@@ -430,6 +431,14 @@ class Generator:
         a library after the libraries it depends on (a post-order walk of
         the PEERDIRs; checked against the ya graph: no library comes before
         one it depends on)."""
+        out = []
+        for x in self.link_closure(m):
+            if x is not m and x.node_type == "Library" and x.path not in out:
+                out.append(x.path)
+        return out
+
+    def link_closure(self, m):
+        """Program m and the modules it peers, directly or not, in post-order."""
         g = self.graphs[m.platform]
         out, seen = [], set()
         todo = [(m, iter(g.peers(m)))]
@@ -439,12 +448,25 @@ class Generator:
             p = next(it, None)
             if p is None:
                 todo.pop()
-                if x is not m and x.node_type == "Library" and x.path not in out:
-                    out.append(x.path)
+                out.append(x)
                 continue
             if (p.path, p.module) not in seen:
                 seen.add((p.path, p.module))
                 todo.append((p, iter(g.peers(p))))
+        return out
+
+    def link_plugin_files(self, m):
+        """The LD_PLUGIN scripts (.pyplugin) and their inputs (.pyres: the
+        python packs) the modules of program m make: [(kind, path)], kind
+        "plugin" or "input" (ya: --start-plugins, --start-plugin-inputs of
+        link_exe.py)."""
+        out = []
+        for x in self.link_closure(m):
+            for c in x.commands:
+                for o in c.outputs:
+                    kind = {".pyplugin": "plugin", ".pyres": "input"}.get(os.path.splitext(o)[1])
+                    if kind and (kind, o) not in out:
+                        out.append((kind, o))
         return out
 
     def targets(self, m):
@@ -552,7 +574,15 @@ class Generator:
             order = Target("generated_file", name + "__link_order")
             path = '"$target_out_dir/%s.link_order"' % name
             order.attrs["outputs"] = [path]
-            order.attrs["contents"] = [gn_string(d) for d in ["# " + m.path] + self.link_order(m)]
+            files = self.link_plugin_files(m)
+            order.attrs["contents"] = [gn_string(d) for d in ["# " + m.path] + self.link_order(m)
+                                         + ["%s %s" % kp for kp in files]]
+            for _, o in files:
+                own = self.owner[m.platform].get(o)
+                if own is not None:
+                    main.add("deps", [own])
+                else:
+                    self.no_rule["LD_PLUGIN"] += 1
             main.add("ldflags", ['"--ya-link-order=" + rebase_path(%s, root_build_dir)' % path])
             main.add("deps", [":" + order.name])
             acts.append(order)

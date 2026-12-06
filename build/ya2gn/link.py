@@ -16,12 +16,34 @@ archives (the arguments ending in .a) by the position of their directory
 (obj/<dir>/lib<name>.a) in the file. Archives of a directory the file does
 not list keep their order, after the others. Other arguments stay where
 they are: the archives fill the places the archives had.
+
+Lines "plugin PATH" and "input PATH" of the file are the LD_PLUGIN scripts
+of the modules the program links and their inputs (the .pyres packs of
+PY_SRCS); they run before the linker as in link_exe.py (run_plugins).
 """
 
+import json
 import os
+import subprocess
 import sys
 
 FLAG = "--ya-link-order="
+BUILD_ROOT = "$(BUILD_ROOT)/"
+GEN = "gen/"   # root_gen_dir, relative to the out dir (the directory of the link)
+
+
+def run_plugins(args, plugins, inputs):
+    """Runs the LD_PLUGIN scripts as link_exe.py does: each gets the link
+    command with its inputs between --start-plugin-inputs and
+    --end-plugin-inputs and prints the command to run (JSON) or nothing;
+    the inputs are left out of the final command."""
+    rest = ["--start-plugin-inputs"] + inputs + ["--end-plugin-inputs"] + args[1:]
+    for p in sorted(plugins):
+        res = subprocess.check_output([sys.executable, p, args[0]] + rest).decode().strip()
+        if res:
+            rest = json.loads(res)[1:]
+    ib, ie = rest.index("--start-plugin-inputs"), rest.index("--end-plugin-inputs")
+    return [args[0]] + rest[:ib] + rest[ie + 1:]
 
 
 def main():
@@ -29,10 +51,18 @@ def main():
     order_files = [a[len(FLAG):] for a in args if a.startswith(FLAG)]
     args = [a for a in args if not a.startswith(FLAG)]
     if order_files:
+        pos, plugins, inputs = {}, [], []
         with open(order_files[-1]) as f:
-            pos = {}
             for i, line in enumerate(f):
-                pos.setdefault(line.strip(), i)
+                line = line.strip()
+                kind, _, path = line.partition(" ")
+                path = GEN + path[len(BUILD_ROOT):] if path.startswith(BUILD_ROOT) else path
+                if kind == "plugin":
+                    plugins.append(path)
+                elif kind == "input":
+                    inputs.append(path)
+                else:
+                    pos.setdefault(line, i)
         places = [i for i, a in enumerate(args) if a.endswith(".a") and not a.startswith("-")]
         archives = [args[i] for i in places]
 
@@ -44,6 +74,8 @@ def main():
         ordered = [a for _, a in sorted(enumerate(archives), key=key)]
         for i, a in zip(places, ordered):
             args[i] = a
+        if plugins:
+            args = run_plugins(args, plugins, inputs)
     os.execvp(args[0], args)
 
 
