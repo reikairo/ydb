@@ -236,11 +236,12 @@ class Evaluator:
             name = m.group(1) or m.group(2)
             if name in scope.vars:
                 return self.var_value(name, scope, stack)
+            # the paths ymake gives the module come before the conf defaults
+            if name in scope.builtin:
+                return scope.builtin[name]
             got = self.base(name)
             if got is not None:
                 return got
-            if name in scope.builtin:
-                return scope.builtin[name]
             if not stack:
                 scope.unknown.add(name)
             return m.group(0)
@@ -271,6 +272,8 @@ class Evaluator:
     def lookup(self, name, scope):
         if name in scope.vars:
             return self.var_value(name, scope)
+        if name in scope.builtin:
+            return scope.builtin[name]
         return self.base(name)
 
     def assign(self, scope, name, op, raw, conds=()):
@@ -561,11 +564,11 @@ class Evaluator:
                 return frame[name]
             if name in scope.vars:
                 return self.var_value(name, scope, stack).split()
+            if name in scope.builtin:
+                return [scope.builtin[name]]
             got = self.base(name)
             if got is not None:
                 return got.split()
-            if name in scope.builtin:
-                return [scope.builtin[name]]
             return None
         return lookup
 
