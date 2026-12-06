@@ -73,6 +73,9 @@ class Command:
     tools: list = field(default_factory=list)     # [str] directories of tool programs
     peerdirs: list = field(default_factory=list)  # .PEERDIR of the macros it calls
     addincl: list = field(default_factory=list)   # output directories with addincl
+    # the command lines as ya runs them (see render_argv): [{"args": [str],
+    # "cwd": str or None, "stdout": str or None, "env": {str: str}}]
+    argv: list = field(default_factory=list)
 
 
 @dataclass
@@ -201,8 +204,86 @@ def make_command(ce, macro, cmd, frame, root, moddir, srcdirs, from_srcs=False):
             t = t[len(root.rstrip("/")) + 1:]
         if t and "$" not in t and t not in tools:
             tools.append(t)
-    return Command(macro, cmd, frame or {}, outs, auto, got.words, inputs, tools,
-                   list(got.peerdirs), addincl), got
+    out = Command(macro, cmd, frame or {}, outs, auto, got.words, inputs, tools,
+                  list(got.peerdirs), addincl)
+    out.argv = render_argv(got.words, main, root, moddir, srcdirs, from_srcs)
+    return out, got
+
+
+# variables of the ya resources a command runs: the GN build has its own
+# (gen.py turns the placeholders into the tools of args.gn)
+RESOURCE_TOOLS = {
+    "YMAKE_PYTHON3_RESOURCE_GLOBAL": "$(PYTHON3_ROOT)",
+    "JDK17_RESOURCE_GLOBAL": "$(JDK_ROOT)",
+    "CLANG16_RESOURCE_GLOBAL": "$(CLANG_ROOT)",
+}
+# include lists ymake makes from ADDINCL FOR <lang>: $(INCLUDE:<lang>) for gen.py
+_LANG_INCLUDE_RE = re.compile(r"\$\{?_([A-Z]+)__INCLUDE\}?")
+
+
+def render_argv(words, main, root, moddir, srcdirs, from_srcs=False):
+    """The commands of the words of an evaluated .CMD as ya runs them (the
+    ya graph): `&&` separates commands; ${input:X} is $(SOURCE_ROOT)/X or
+    $(BUILD_ROOT)/X, with rootrel the path from the root; ${output:X}
+    $(BUILD_ROOT)/...; ${tool:DIR} $(TOOL:DIR) (the program of DIR, given
+    by gen.py); ${cwd:X} sets the directory of the command (rootdir: the
+    source root) and ${stdout:X} its output, neither is an argument; hide
+    and kv words are left out. A reference glued to text (--x=${output:Y})
+    keeps the text."""
+    segs = [{"args": [], "cwd": None, "stdout": None, "env": {}}]
+    for w in words:
+        if w.has("hide") or w.has("kv"):
+            continue
+        t = w.text
+        if t == "&&":
+            if segs[-1]["args"]:
+                segs.append({"args": [], "cwd": None, "stdout": None, "env": {}})
+            continue
+        ref = w.ref if w.ref is not None else t
+        rendered = None
+        if w.has("tool"):
+            d = ref.rsplit("=", 1)[-1].strip('"')
+            if d.startswith(root.rstrip("/") + "/"):
+                d = d[len(root.rstrip("/")) + 1:]
+            rendered = "$(TOOL:%s)" % d
+        elif w.has("output"):
+            path = _output_path(w, main, root, moddir, from_srcs)
+            rendered = path[len("$(BUILD_ROOT)/"):] if w.has("rootrel") else path
+        elif w.has("input") and ref and (not ref.startswith("$") or ref.startswith("$(")):
+            path = _input_path(ref, root, moddir, srcdirs)
+            if not path.startswith("$(") and not os.path.exists(os.path.join(root, path)):
+                path = "$(BUILD_ROOT)/" + path   # made by a command (x.pb.h of GENERATE_ENUM_SERIALIZATION)
+            if w.has("rootrel"):
+                rendered = path[len("$(BUILD_ROOT)/"):] if path.startswith("$(BUILD_ROOT)/") else path
+            elif path.startswith("$("):
+                rendered = path
+            else:
+                rendered = "$(SOURCE_ROOT)/" + path
+        if w.has("cwd"):
+            if w.has("rootdir"):
+                segs[-1]["cwd"] = "$(SOURCE_ROOT)"
+            elif rendered:
+                segs[-1]["cwd"] = os.path.dirname(rendered)
+            continue
+        if w.has("stdout"):
+            segs[-1]["stdout"] = rendered
+            continue
+        if w.has("env"):
+            k, _, v = t.partition("=")
+            segs[-1]["env"][k] = v
+            continue
+        if rendered is not None:
+            arg = t.replace(ref, rendered, 1) if ref in t else rendered
+        else:
+            arg = t
+        for name, ph in RESOURCE_TOOLS.items():
+            arg = arg.replace("${%s}" % name, ph).replace("$" + name, ph)
+        arg = _LANG_INCLUDE_RE.sub(lambda m: "$(INCLUDE:%s)" % m.group(1).lower(), arg)
+        arg = arg.replace(root.rstrip("/"), "$(SOURCE_ROOT)")
+        if re.fullmatch(r"\$\{?[A-Za-z_][A-Za-z0-9_]*\}?", arg):
+            continue    # a variable nobody set: empty, as in ymake
+        segs[-1]["args"].append(arg)
+    return [s for s in segs if s["args"]]
 
 
 def build(ev, root):
