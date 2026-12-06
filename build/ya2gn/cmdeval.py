@@ -35,6 +35,8 @@ _TRUE = ("true", "yes", "1", "on")
 class Word:
     text: str
     roles: dict = field(default_factory=dict)   # role -> argument ('' if none)
+    ref: str = None     # the text of the reference with the roles, without
+                        # the literal text glued to it (--defines=${output:X})
 
     def has(self, role):
         return role in self.roles
@@ -113,7 +115,7 @@ class CmdEval:
             if cur:
                 last = cur[-1]
                 first = pieces[0]
-                merged = Word(last.text + first.text, dict(last.roles))
+                merged = Word(last.text + first.text, dict(last.roles), first.ref or last.ref)
                 merged.roles.update(first.roles)
                 cur[-1] = merged
                 cur.extend(pieces[1:])
@@ -212,8 +214,10 @@ class CmdEval:
                     arg = " ".join(w.text for w in self.expand(arg, frame, out, stack))
                 got = _transform(mname, arg, got)
         roles = {mname: arg for mname, arg in mods if mname not in _TRANSFORMS}
+        if any(mname == "nopath" for mname, _ in mods):
+            roles["_nopath"] = ""   # the directories were dropped (see model._output_path)
         if roles:
-            got = [Word(w.text, dict(w.roles, **roles)) for w in got]
+            got = [Word(w.text, dict(w.roles, **roles), w.text) for w in got]
         return got
 
     def call(self, name, argtext, frame, out, stack):

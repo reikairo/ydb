@@ -55,7 +55,9 @@ def model_sources(m, root):
     for s in m.sources:
         if not s.generated and s.path.endswith(EXT):
             out.add(s.path)
-        elif s.origin and s.origin.endswith(EXT):
+        elif s.origin and s.origin.endswith(EXT) and not s.origin.startswith("$("):
+            # a copy of a file of the tree (a copy of a generated one is not
+            # a source on the ya side either)
             out.add(s.origin)
     for c in m.commands:
         if c.macro in JOINS:

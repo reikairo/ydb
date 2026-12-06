@@ -138,21 +138,32 @@ def _input_path(text, root, moddir, srcdirs):
     return os.path.normpath(os.path.join(moddir, text))
 
 
-def _output_path(word, main_input, root, moddir):
+def _output_path(word, main_input, root, moddir, from_srcs=False):
     """Where ymake puts an output: $(BUILD_ROOT)/ as written; a relative one
     in the build directory of the module, or with norel in that of the
-    main input (ya graph: draft/x.proto -> $(BUILD_ROOT)/<moddir>/draft/x.pb.h)."""
-    t = word.text
+    main input (ya graph: draft/x.proto -> $(BUILD_ROOT)/<moddir>/draft/x.pb.h).
+    A name without directories (nopath) made by SRCS (_SRC) from a file in a
+    subdirectory of the module goes to <moddir>/_/<subdirectory> (ya graph:
+    util datetime/parser.rl6 -> $(BUILD_ROOT)/util/_/datetime/parser.rl6.cpp;
+    CHECK_CONFIG_H(src/lib/ares_setup.h) of c-ares is not moved)."""
+    t = word.ref if word.ref is not None else word.text
     if t.startswith("$(BUILD_ROOT)/"):
         return os.path.normpath(t).replace("$(BUILD_ROOT)", "$(BUILD_ROOT)", 1)
     if t.startswith(root.rstrip("/") + "/"):
         return "$(BUILD_ROOT)/" + os.path.normpath(t[len(root.rstrip("/")) + 1:])
     if word.has("norel") and main_input and not main_input.startswith("$("):
-        return "$(BUILD_ROOT)/" + os.path.normpath(os.path.join(os.path.dirname(main_input), t))
+        # the directories of the name are those of the input already (SRC
+        # cpp/src/generated/File.fbs -> <moddir>/cpp/src/generated/File.fbs.h)
+        return "$(BUILD_ROOT)/" + os.path.normpath(os.path.join(os.path.dirname(main_input),
+                                                                os.path.basename(t)))
+    if from_srcs and word.has("_nopath") and "/" not in t and main_input and not main_input.startswith("$("):
+        sub = os.path.relpath(os.path.dirname(main_input), moddir) if moddir else os.path.dirname(main_input)
+        if sub not in ("", ".") and not sub.startswith(".."):
+            return "$(BUILD_ROOT)/" + os.path.normpath(os.path.join(moddir, "_", sub, t))
     return "$(BUILD_ROOT)/" + os.path.normpath(os.path.join(moddir, t))
 
 
-def make_command(ce, macro, cmd, frame, root, moddir, srcdirs):
+def make_command(ce, macro, cmd, frame, root, moddir, srcdirs, from_srcs=False):
     """Command of a .CMD evaluated by cmdeval.CmdEval `ce`."""
     got = ce.run(cmd, frame or {})
     inputs = []
@@ -163,9 +174,10 @@ def make_command(ce, macro, cmd, frame, root, moddir, srcdirs):
                 None)
     outs, auto, addincl = [], [], []
     for w in got.with_role("output"):
-        if not w.text or "$" in w.text.replace("$(BUILD_ROOT)", ""):
+        t = w.ref if w.ref is not None else w.text
+        if not t or "$" in t.replace("$(BUILD_ROOT)", ""):
             continue
-        path = _output_path(w, main, root, moddir)
+        path = _output_path(w, main, root, moddir, from_srcs)
         outs.append(path)
         if not w.has("noauto"):
             auto.append(path)
@@ -197,7 +209,8 @@ def build(ev, root):
     for c in ev.calls:
         name = c.name
         if name == ".CMD" and c.via:
-            cmd, got = make_command(ce, c.via[-1], c.args[0], c.frame, root, moddir, m.srcdirs)
+            cmd, got = make_command(ce, c.via[-1], c.args[0], c.frame, root, moddir, m.srcdirs,
+                                    "SRCS" in c.via)
             if cmd.outputs or cmd.peerdirs or cmd.tools:
                 m.commands.append(cmd)
             for d in cmd.peerdirs:

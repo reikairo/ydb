@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""Compares the outputs of the commands of the module models (the closure of
+DIR... over peers and tools) with the generating nodes of a `ya make -G`
+graph of the same platform: per kind of node (kv "p": PB protoc, EN
+enum_parser, CP copy, PR program run, PY objcopy, JS join...), how many of
+its outputs some command of the model also has. Compilation, archiving and
+linking (CC, AS, AR, LD) are left out, and so are resources (objcopy; their
+files and keys are compared by check_graph).
+
+Usage: check_cmds.py ROOT GRAPH.json PLATFORM DIR...
+"""
+
+import collections
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import check_model  # noqa: E402
+
+SKIP = ("CC", "AS", "AR", "LD")
+
+
+def ya_outputs(path):
+    """{output: (kind, module_dir)} of the generating nodes."""
+    g = json.load(open(path))
+    out = {}
+    for n in g["graph"]:
+        kind = n.get("kv", {}).get("p")
+        args = n["cmds"][-1]["cmd_args"] if n.get("cmds") else []
+        if kind in SKIP or (len(args) > 1 and args[1].endswith("build/scripts/objcopy.py")):
+            continue   # resources: check_graph compares their files and keys
+        d = n.get("target_properties", {}).get("module_dir")
+        for o in n.get("outputs", []):
+            out[o] = (kind, d)
+    return out
+
+
+def main():
+    root = os.path.abspath(sys.argv[1])
+    ya = ya_outputs(sys.argv[2])
+    g = check_model.Graph(root, sys.argv[3])
+    todo = [g.models(os.path.normpath(d))[0] for d in sys.argv[4:]]
+    seen = {}
+    while todo:
+        m = todo.pop()
+        if (m.path, m.module) in seen:
+            continue
+        seen[(m.path, m.module)] = m
+        todo.extend(g.deps(m))
+    mine = {}
+    for m in seen.values():
+        for c in m.commands:
+            if c.macro == "RESOURCE":
+                continue
+            for o in c.outputs:
+                mine[o] = (c.macro, m.path)
+    total = collections.Counter()
+    found = collections.Counter()
+    lack = collections.defaultdict(list)
+    for o, (kind, d) in ya.items():
+        total[kind] += 1
+        if o in mine:
+            found[kind] += 1
+        else:
+            lack[kind].append(o)
+    print("kind   ya  model-has")
+    for kind, n in total.most_common():
+        print("%-4s %5d %5d   e.g. missing %s" % (kind, n, found[kind], " ".join(sorted(lack[kind])[:2])))
+    dirs = {d for _, d in ya.values()}
+    extra = collections.Counter()
+    examples = {}
+    for o, (macro, d) in mine.items():
+        if o not in ya and d in dirs:
+            extra[macro] += 1
+            examples.setdefault(macro, o)
+    print("outputs of the model ya lacks (in directories ya builds), by macro:")
+    for macro, n in extra.most_common(20):
+        print("  %5d %s  e.g. %s" % (n, macro, examples[macro]))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

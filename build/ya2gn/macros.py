@@ -148,7 +148,9 @@ def bind(params, args):
                 out[kw.name] = [kw.present] if kw.present else []
                 current = None
             elif kw.kind == "single":
-                if i + 1 < len(args):
+                # an empty value leaves the next keyword next ($RUN_PROGRAM(...
+                # STDOUT $STDOUT STDOUT_NOAUTO $STDOUT_NOAUTO) of RUN_PY3_PROGRAM)
+                if i + 1 < len(args) and args[i + 1] not in keywords:
                     out[kw.name] = [args[i + 1]]
                     i += 1
                 seen_single.add(kw.name)
@@ -178,10 +180,15 @@ def bind(params, args):
 
 # -- references with modifiers -------------------------------------------
 
+_ORDER = {"nopath": 0, "noext": 0, "lastext": 0, "tolower": 0, "ext": 0, "defext": 1,
+          "pre": 2, "suf": 2}
+
+
 def _apply(mods, words):
-    for mod in mods:
-        name, eq, arg = mod.partition("=")
-        name = name.strip()
+    """The modifiers in ymake's order, whatever the order written: the path
+    first, then defext, then pre/suf (${suf=Lexer.cpp;noext:GRAMMAR})."""
+    parts = [(m.partition("=")[0].strip(), m.partition("=")[2]) for m in mods]
+    for name, arg in sorted(parts, key=lambda p: _ORDER.get(p[0], 3)):
         if name == "pre":
             words = [arg + w for w in words]
         elif name == "suf":
@@ -195,6 +202,10 @@ def _apply(mods, words):
             words = [os.path.splitext(w)[0] for w in words]
         elif name == "nopath":
             words = [os.path.basename(w) for w in words]
+        elif name == "tolower":
+            words = [w.lower() for w in words]
+        elif name == "defext":
+            words = [w if "." in os.path.basename(w) else w + arg for w in words]
         elif name == "hide":
             words = []
     return words
@@ -288,6 +299,12 @@ def expand(text, lookup, unknown=None, call=None, params=None):
             if not colon:
                 name, mods_text = inner, ""
             name = name.strip()
+            if re.fullmatch(r"\$[A-Za-z_][A-Za-z0-9_]*", name):
+                # the name of the variable is the value of another one
+                # (${suf=Visitor.h;noext:$VISITOR}, VISITOR?"GRAMMAR":"_ANTLR4_EMPTY")
+                got = lookup(name[1:])
+                if got:
+                    name = got[0]
             if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
                 # a quoted literal (${input:"x"}) or something unparsed
                 lit = _unquote(name)
