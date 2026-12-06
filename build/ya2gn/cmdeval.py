@@ -54,7 +54,7 @@ class Command:
 
 
 _TRANSFORMS = {"pre", "suf", "nopath", "noext", "lastext", "tolower", "join", "empty",
-               "not", "parse_bool", "ext", "quo", "defext"}
+               "not", "parse_bool", "ext", "quo", "defext", "clear"}
 
 
 class CmdEval:
@@ -207,16 +207,30 @@ class CmdEval:
         mods = _split_mods(mods_text)
         # path changes first, then prefixes and suffixes, then the rest
         order = {"nopath": 0, "noext": 0, "lastext": 0, "tolower": 0, "ext": 0, "defext": 1,
-                 "pre": 2, "suf": 2}
+                 "clear": 1, "pre": 2, "suf": 2}
+        # ext= with noext also takes a word whose name without its last
+        # extension ends so: ${pre=$_LANG_CFLAGS_BISON;clear;ext=.y;noext;
+        # input:SRC} gives the flags to re_parser.y.cpp in the ya graph (and
+        # ${suf=-sources.jar;noext;ext=.jar:...} keeps foo.jar)
+        if any(mname == "noext" for mname, _ in mods):
+            mods = [("ext_stem", arg) if mname == "ext" else (mname, arg) for mname, arg in mods]
+            order["ext_stem"] = 0
         # `path`: the same words without the decorations of the command line:
         # a prefix ending in a space, a suffix starting with a space or ':'
         # (${pre=--config ;input:CONFIG}, ${suf=\:;input:Files} of ARCHIVE:
         # the input is the file)
         path = list(got)
         for mname, arg in sorted(mods, key=lambda m: order.get(m[0], 3)):
-            if mname in _TRANSFORMS:
-                if arg and "$" in arg:
-                    arg = " ".join(w.text for w in self.expand(arg, frame, out, stack))
+            if mname in _TRANSFORMS or mname == "ext_stem":
+                # a variable whose value refers to others (pre=$_LANG_CFLAGS_BISON:
+                # "-Wno-... $_DISABLE_CLANG_COVERAGE_CFLAGS") is expanded again
+                for _ in range(8):
+                    if not arg or "$" not in arg:
+                        break
+                    got_arg = " ".join(w.text for w in self.expand(arg, frame, out, stack) if w.text)
+                    if got_arg == arg:
+                        break
+                    arg = got_arg
                 arg = arg.replace("\\:", ":") if arg else arg
                 got = _transform(mname, arg, got)
                 decoration = ((mname == "pre" and arg[-1:].isspace())
@@ -356,6 +370,12 @@ def _transform(name, arg, words):
     if name == "ext":
         exts = [e for e in arg.split(":") if e]
         return [w for w in words if any(w.text.endswith(e) for e in exts)]
+    if name == "ext_stem":
+        exts = [e for e in arg.split(":") if e]
+        return [w for w in words
+                if any(w.text.endswith(e) or os.path.splitext(w.text)[0].endswith(e) for e in exts)]
+    if name == "clear":
+        return [Word("", w.roles) for w in words]
     if name == "empty":
         return [Word("true" if not any(w.text for w in words) else "false")]
     if name == "not":

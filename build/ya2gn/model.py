@@ -526,7 +526,38 @@ def build(ev, root):
                     got[k:k + len(pieces)] = [f]
                 k += 1
         m.compile[lang] = join_flag_args(got)
+    add_lang_cflags(m, ce, root)
     return m
+
+
+_SRC_LANG = {"c": "c", "cc": "cpp", "cpp": "cpp", "cxx": "cpp", "C": "cpp"}
+
+
+def add_lang_cflags(m, ce, root):
+    """$_LANG_CFLAGS_VALUE_NEW of the conf: flags by the name of the source
+    before its extension (${pre=$_LANG_CFLAGS_BISON;clear;ext=.y;noext;
+    input:SRC}: re_parser.y.cpp gets -Wno-unused-but-set-variable ...).
+    They come after SRCFLAGS in ya's command, so they go after the file's
+    own flags. compile_flags runs the command on a probe name without
+    such a part; here the probe gets the part of the source's name."""
+    cache = {}
+    for s in m.sources:
+        stem, dot, e = os.path.basename(s.path).rpartition(".")
+        lang = _SRC_LANG.get(e)
+        if not dot or not lang or "." not in stem:
+            continue
+        inner = stem.split(".", 1)[1]
+        key = (lang, inner)
+        if key not in cache:
+            base = compile_flags(ce, lang, root)
+            got = compile_flags(ce, lang, root, "%s.%s.%s" % (_PROBE, inner, lang))
+            extra = list(got)
+            for f in base:
+                if f in extra:
+                    extra.remove(f)
+            # pre= with a variable of several flags gives one word
+            cache[key] = [f for w in extra for f in w.split()]
+        s.flags = s.flags + [f for f in cache[key] if f not in s.flags]
 
 
 # the compiler options whose argument is the next word: an option and its
@@ -558,12 +589,13 @@ _PROBE = "__ya2gn_probe__"
 UNSET_RE = re.compile(r"\$(?!\()")      # $NAME, ${...} left unexpanded (unset)
 
 
-def compile_flags(ce, lang, root):
+def compile_flags(ce, lang, root, probe=None):
     """The flags of `$_SRC_<lang>(file)` in the module: the part of the
     command that runs the compiler, without the compiler, -c, -o OUT, the
     file, the include directories (-I: the generator writes them from
     ADDINCL) and the references to unset variables."""
-    words = [w.text for w in ce.run("$_SRC_%s(%s.%s)" % (lang, _PROBE, lang), {}).words
+    probe = probe or "%s.%s" % (_PROBE, lang)
+    words = [w.text for w in ce.run("$_SRC_%s(%s)" % (lang, probe), {}).words
              if not w.has("hide")]
     segments = [[]]
     for w in words:
@@ -581,6 +613,12 @@ def compile_flags(ce, lang, root):
         if w == "-o":
             skip = True
             continue
+        if " " in w and UNSET_RE.search(w) and '"' not in w:
+            # pre= of a variable of several flags is one word; drop its unset
+            # part ("-Wno-x $_DISABLE_CLANG_COVERAGE_CFLAGS")
+            w = " ".join(t for t in w.split() if not UNSET_RE.search(t))
+            if not w:
+                continue
         if w == "-c" or _PROBE in w or w.startswith("-I") or UNSET_RE.search(w):
             continue
         # ${ARCADIA_ROOT}: the root the evaluator was given, or "."

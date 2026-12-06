@@ -531,12 +531,19 @@ class Generator:
             sub.add("sources", paths)
             # the flags of the files come last, as in ya's command (the own
             # flags of a target would come before those of its configs)
+            # GN puts cflags of every config before cflags_cc and cflags_c,
+            # and the shared tail is cflags_cc/_c: the flags of C and C++ files
+            # go there too, to come after it
+            attrs = ["cflags"]
+            if all(ext(p.strip('"')) in ("c", "cc", "cpp", "cxx", "C") for p in paths):
+                attrs = ["cflags_c", "cflags_cc"]
             fl = Target("config", sub.name + "_flags")
             for f in flags:
                 if f.startswith("-D"):
                     fl.add("defines", [gn_string(f[2:])])
                 else:
-                    fl.add("cflags", [gn_string(f)])
+                    for a in attrs:
+                        fl.add(a, [gn_string(f)])
             sub.add("configs", [COMPILE_CONFIG] + own + peer_one + [COMPILE_TAIL])
             if flags:
                 sub.add("configs", [":" + fl.name])
