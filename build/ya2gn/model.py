@@ -94,6 +94,10 @@ class Module:
     recurse: list = field(default_factory=list)
     props: dict = field(default_factory=dict)
     unresolved: list = field(default_factory=list)  # sources found nowhere
+    # the flags of the compile command of the conf (_SRC_cpp, _SRC_c) in the
+    # module, less the compiler, -c, -o, the source and the include
+    # directories: "cpp" -> [str], "c" -> [str]
+    compile: dict = field(default_factory=dict)
     leaves: dict = field(default_factory=dict)      # other leaf calls -> count
 
 
@@ -346,7 +350,47 @@ def build(ev, root):
     for v in MODEL_VARS:
         if v in ev.vars:
             m.vars[v] = ev.vars[v]
+    for lang in ("cpp", "c"):
+        m.compile[lang] = compile_flags(ce, lang, root)
     return m
+
+
+_PROBE = "__ya2gn_probe__"
+UNSET_RE = re.compile(r"\$(?!\()")      # $NAME, ${...} left unexpanded (unset)
+
+
+def compile_flags(ce, lang, root):
+    """The flags of `$_SRC_<lang>(file)` in the module: the part of the
+    command that runs the compiler, without the compiler, -c, -o OUT, the
+    file, the include directories (-I: the generator writes them from
+    ADDINCL) and the references to unset variables."""
+    words = [w.text for w in ce.run("$_SRC_%s(%s.%s)" % (lang, _PROBE, lang), {}).words
+             if not w.has("hide")]
+    segments = [[]]
+    for w in words:
+        if w == "&&":
+            segments.append([])
+        else:
+            segments[-1].append(w)
+    run = next((s for s in segments if s and s[0] in ('clang', 'clang++', '"clang"', '"clang++"')), [])
+    out = []
+    skip = False
+    for w in run[1:]:
+        if skip:
+            skip = False
+            continue
+        if w == "-o":
+            skip = True
+            continue
+        if w == "-c" or _PROBE in w or w.startswith("-I") or UNSET_RE.search(w):
+            continue
+        # ${ARCADIA_ROOT}: the root the evaluator was given, or "."
+        w = w.replace(root.rstrip("/"), "$(SOURCE_ROOT)")
+        if w.endswith("=."):
+            w = w[:-1] + "$(SOURCE_ROOT)"
+        w = w.replace("=.=", "=$(SOURCE_ROOT)=").replace("=./=", "=$(SOURCE_ROOT)/=")
+        out.append(w)
+    return out
 
 
 _ROOTREL_RE = re.compile(r'\$\{rootrel;input:"([^"]*)"\}')
