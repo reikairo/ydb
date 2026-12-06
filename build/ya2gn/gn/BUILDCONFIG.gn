@@ -16,6 +16,9 @@ declare_args() {
 
   # linux: the sysroot, "" for the system one
   linux_sysroot = ""
+
+  # the JDK the commands of antlr run (its bin/java), as ya's JDK17 resource
+  jdk_root = ""
 }
 
 if (target_os == "") {

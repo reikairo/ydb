@@ -87,7 +87,9 @@ toolchain("clang") {
   }
 
   tool("link") {
-    outfile = "{{root_out_dir}}/{{target_output_name}}{{output_extension}}"
+    # programs go where ya puts them (output_dir of the generated targets)
+    outfile = "{{output_dir}}/{{target_output_name}}{{output_extension}}"
+    default_output_dir = "{{root_out_dir}}"
     if (current_os == "mac") {
       command = "$ld $sysroot {{ldflags}} -o $outfile {{inputs}} {{solibs}} {{libs}} {{frameworks}}"
     } else {

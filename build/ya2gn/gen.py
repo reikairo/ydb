@@ -25,7 +25,9 @@ Usage: gen.py ROOT OUT DIR...   (writes OUT/<dir>/BUILD.gn)
 """
 
 import collections
+import json
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -135,6 +137,10 @@ class Generator:
         # dir -> platform -> [Module] (the variants reached)
         self.reached = collections.defaultdict(lambda: collections.defaultdict(list))
         self.skipped = collections.Counter()
+        self.owner = {p: {} for p in PLATFORMS}    # generated file -> label of its action
+        self.no_rule = collections.Counter()       # generated inputs no action makes, by macro
+        self.no_tool = collections.Counter()       # tool directories without a program
+        self.lang_memo = {}
 
     def closure(self, dirs):
         for p, g in self.graphs.items():
@@ -160,6 +166,115 @@ class Generator:
                 every = set.intersection(*sets) if sets else set()
                 got[lang] = [f for f in (ms[0].compile.get(lang, []) if ms else []) if f in every]
             self.common[p] = got
+        for p in PLATFORMS:
+            for per in self.reached.values():
+                for m in per.get(p, []):
+                    for name, c in self.actions(m):
+                        for o in c.outputs:
+                            self.owner[p].setdefault(o, "//%s:%s" % (m.path, name))
+
+    def actions(self, m):
+        """[(action name, Command)] of module m: the commands with a command
+        line and outputs; one whose outputs an earlier one makes is left out
+        (GN allows one rule per file)."""
+        out = []
+        used = set()
+        made = set()
+        base = self.name(m)
+        prefix = "$(BUILD_ROOT)/" + m.path + "/"
+        for c in m.commands:
+            if not c.argv or not c.outputs or all(o in made for o in c.outputs):
+                continue
+            made.update(c.outputs)
+            first = c.outputs[0]
+            rel = first[len(prefix):] if first.startswith(prefix) else first[len("$(BUILD_ROOT)/"):]
+            n = base + "__" + re.sub(r"[^A-Za-z0-9_.+-]", "_", rel)
+            while n in used:
+                n += "_"
+            used.add(n)
+            out.append((n, c))
+        return out
+
+    def lang_includes(self, m, lang):
+        """The directories of ADDINCL FOR <lang> a command of m sees: its own
+        and the GLOBAL ones of its peers, transitively."""
+        own = [check_flags.norm_dir(d, self.root) for d, scope, l in m.addincl if l.lower() == lang]
+        out = list(own)
+        for d in self._lang_global(m, lang, ()):
+            if d not in out:
+                out.append(d)
+        return out
+
+    def _lang_global(self, m, lang, stack):
+        key = (m.platform, m.path, m.module, lang)
+        got = self.lang_memo.get(key)
+        if got is not None:
+            return got
+        if key in stack:
+            return []
+        out = []
+        for p in self.graphs[m.platform].peers(m):
+            if p is m:
+                continue
+            for d, scope, l in p.addincl:
+                d = check_flags.norm_dir(d, self.root)
+                if l.lower() == lang and scope == "global" and d not in out:
+                    out.append(d)
+            for d in self._lang_global(p, lang, stack + (key,)):
+                if d not in out:
+                    out.append(d)
+        self.lang_memo[key] = out
+        return out
+
+    def action(self, m, name, c):
+        """The action target of command c of module m."""
+        g = self.graphs[m.platform]
+        a = Target("action", name)
+        a.attrs["script"] = [gn_string("//build/ya2gn/run_cmd.py")]
+        a.add("outputs", [gn_path(o) for o in c.outputs])
+        me = "//%s:%s" % (m.path, name)
+        for i in c.inputs:
+            if i.startswith("$(BUILD_ROOT)/"):
+                own = self.owner[m.platform].get(i)
+                if own is None:
+                    self.no_rule[c.macro] += 1
+                    continue
+                if own != me:
+                    a.add("deps", [own])
+                    a.add("inputs", [gn_path(i)])
+            elif os.path.exists(os.path.join(self.root, i)):
+                a.add("inputs", [gn_path(i)])
+        tools = {}
+        for d in c.tools:
+            prog = [x for x in g.models(d) if x.node_type == "Program"]
+            if not prog:
+                self.no_tool[d] += 1
+                continue
+            a.add("deps", [self.label(prog[0])])
+            tools["$(TOOL:%s)" % d] = "$(BUILD_ROOT)/%s/%s" % (d, prog[0].name)
+        includes = {}
+        cmds = []
+        for seg in c.argv:
+            args = []
+            for x in seg["args"]:
+                for k, v in tools.items():
+                    x = x.replace(k, v)
+                mi = re.search(r"\$\(INCLUDE:([a-z0-9_]+)\)", x)
+                if mi:
+                    lang = mi.group(1)
+                    if lang not in includes:
+                        includes[lang] = self.lang_includes(m, lang)
+                    args.extend(x.replace(mi.group(0), d) for d in includes[lang])
+                    continue
+                args.append(x)
+            cmds.append(dict(seg, args=args))
+        spec = json.dumps({"outputs": c.outputs, "cmds": cmds}, sort_keys=True)
+        a.attrs["args"] = ['"--source-root"', 'rebase_path("//")',
+                           '"--build-root"', "rebase_path(root_gen_dir)",
+                           '"--root"', '"JDK_ROOT=$jdk_root"',
+                           '"--root"', '"CLANG_ROOT=$clang_bin_path/.."',
+                           gn_string(spec)]
+        return a
 
     def common_config(self, dirs):
         """The text of build/ya2gn/gn/BUILD.gn: group("all") of the modules
@@ -259,13 +374,34 @@ class Generator:
                     sub.add("cflags", [gn_string(f)])
             sub.add("deps", deps)
             subs.append(sub)
+        acts = [self.action(m, n, c) for n, c in self.actions(m)]
+        # the generated sources: the actions of the module and those of other
+        # modules that make them (copies)
+        gen_deps = [":" + x.name for x in acts]
+        for t in [main] + subs:
+            for s in t.attrs.get("sources", []):
+                if s.startswith('"$root_gen_dir/'):
+                    own = self.owner[m.platform].get("$(BUILD_ROOT)/" + s[len('"$root_gen_dir/'):-1])
+                    if own is not None and not own.startswith("//%s:" % m.path) and own not in gen_deps:
+                        gen_deps.append(own)
+        for sub in subs:
+            sub.add("deps", gen_deps)
         main.add("configs", [COMPILE_CONFIG, ":" + local.name])
         main.add("public_configs", [":" + one.name])
         main.add("all_dependent_configs", [":" + glob.name])
+        # the actions are public: the headers they make are included by the
+        # modules that depend on this one
+        main.add("public_deps", gen_deps)
         main.add("deps", deps + [":" + s.name for s in subs])
+        if main.kind == "executable":
+            # where ya puts a program: $(BUILD_ROOT)/<dir>/<REALPRJNAME>, the
+            # path the commands run it by
+            main.attrs["output_dir"] = ['"$root_gen_dir/%s"' % m.path]
+            main.attrs["output_name"] = [gn_string(m.name or os.path.basename(m.path))]
         out.extend(configs)
         out.append(main)
         out.extend(subs)
+        out.extend(acts)
         return out
 
     def write_dir(self, d):
@@ -317,8 +453,21 @@ def merge(by):
             if a not in attrs:
                 attrs.append(a)
     lines = []
-    conds = collections.OrderedDict()     # condition -> [(attr, [items])]
+    conds = collections.OrderedDict()     # condition -> [(attr, op, [items])]
     for a in attrs:
+        if a in ORDERED:
+            # the whole value per platform: the order counts (args) or it is
+            # one value (script, output_dir)
+            groups = collections.OrderedDict()
+            for p in platforms:
+                if a in by[p].attrs:
+                    groups.setdefault(tuple(by[p].attrs[a]), set()).add(p)
+            if len(groups) == 1 and len(next(iter(groups.values()))) == len(platforms):
+                lines.append(_list(a, "=", list(next(iter(groups))), "  "))
+            else:
+                for val, ps in groups.items():
+                    conds.setdefault(platform_cond(ps), []).append((a, "=", list(val)))
+            continue
         items = []
         where = collections.OrderedDict()
         for p in platforms:
@@ -336,19 +485,23 @@ def merge(by):
         if common or (rest and op == "="):
             lines.append(_list(a, op, common, "  "))
         for ps, its in rest.items():
-            conds.setdefault(platform_cond(ps), []).append((a, its))
+            conds.setdefault(platform_cond(ps), []).append((a, "+=", its))
     for c, parts in conds.items():
         lines.append("  if (%s) {\n" % c)
-        for a, its in parts:
-            lines.append(_list(a, "+=", its, "    "))
+        for a, op, its in parts:
+            lines.append(_list(a, op, its, "    "))
         lines.append("  }\n")
     return "".join(lines)
 
 
 LABEL_ATTRS = {"deps", "public_deps", "configs", "public_configs", "all_dependent_configs"}
+SCALARS = {"script", "output_dir", "output_name"}
+ORDERED = SCALARS | {"args"}
 
 
 def _list(attr, op, items, indent):
+    if attr in SCALARS:
+        return "%s%s %s %s\n" % (indent, attr, op, items[0])
     if attr in LABEL_ATTRS:
         items = [gn_string(i) for i in items]
     if not items:
@@ -377,6 +530,10 @@ def main():
     with open(path, "w") as f:
         f.write(gen.common_config(sys.argv[3:]))
     print("%d BUILD.gn written to %s (and build/ya2gn/gn/BUILD.gn)" % (n, out))
+    if gen.no_rule:
+        print("generated inputs no action makes, by macro: %s" % dict(gen.no_rule.most_common()))
+    if gen.no_tool:
+        print("tool directories without a program: %s" % dict(gen.no_tool.most_common()))
     if gen.skipped:
         print("sources of no compiled kind, by extension: %s" % dict(gen.skipped.most_common()))
     return 0
