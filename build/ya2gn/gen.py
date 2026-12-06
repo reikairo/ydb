@@ -231,7 +231,7 @@ class Generator:
         glob.add("ldflags", [gn_string(f) for f in m.flags.get("EXTRALIBS", [])])
         configs = [c for c in (local, one, glob)]
         own = [":" + c.name for c in configs]
-        deps = [self.label(p) for p in g.peers(m)]
+        deps = [self.label(p) for p in g.peers(m) if p is not m]   # the conf peers some modules to themselves
         main = Target(TYPES.get(m.node_type, "group"), name)
         groups = collections.OrderedDict()   # (global, flags) -> [path]
         for s in m.sources:

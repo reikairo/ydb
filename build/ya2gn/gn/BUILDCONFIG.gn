@@ -31,6 +31,18 @@ if (current_cpu == "") {
   current_cpu = target_cpu
 }
 
+# the targets add their configs to an empty list
+foreach(_type,
+        [
+          "static_library",
+          "executable",
+          "source_set",
+        ]) {
+  set_defaults(_type) {
+    configs = []
+  }
+}
+
 # a native build: the tools the commands run are built by the same toolchain
 set_default_toolchain("//build/ya2gn/gn/toolchain:clang")
 host_toolchain = "//build/ya2gn/gn/toolchain:clang"
