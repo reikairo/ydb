@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Evaluates every ya.make of the tree (or of the given subtrees) for every
-platform; reports errors, unexpanded variables and the condition variables no
+platform with the global variables of the ymake configuration; reports errors, unexpanded variables and the condition variables no
 platform sets (to review that they are rightly false).
 
 Usage: check_eval.py ROOT [SUBTREE...]
@@ -12,6 +12,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import confeval  # noqa: E402
 import evaluate  # noqa: E402
 import yamake  # noqa: E402
 
@@ -27,8 +28,10 @@ def main():
     unknown = collections.Counter()
     unknown_where = {}
     cond_unset = collections.Counter()
+    conf_cache = {}
     for plat in evaluate.PLATFORMS:
-        ev = evaluate.Evaluator(root, plat, cache)
+        conf = confeval.Conf(root, evaluate.PLATFORMS[plat], conf_cache, evaluate.OVERRIDES)
+        ev = evaluate.Evaluator(root, plat, cache, conf)
         for f in files:
             try:
                 r = ev.run(f)

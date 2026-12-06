@@ -29,6 +29,15 @@ def _platform(os_name, arch):
         "PYTHON2": "no",
         "HOST_OS_" + os_name.upper(): "yes",
         "_RUST_MODE": "",
+        # build/ymake_conf.py print_target_settings, compilers, linkers
+        "TARGET_PLATFORM": os_name.upper(),
+        "HOST_PLATFORM": os_name.upper(),
+        "CANONIZED_TARGET_PLATFORM": os_name if arch == "x86_64" else os_name + "-" + arch,
+        "HARDWARE_ARCH": "64",
+        "HARDWARE_TYPE": arch,
+        "COMPILER_ID": "CLANG",
+        "COMPILER_VERSION": "20",
+        "_DEFAULT_LINKER_ID": "lld",
     }
     v[os_name.upper()] = "yes"
     v["OS_" + os_name.upper()] = "yes"
@@ -50,6 +59,12 @@ PLATFORMS = {
     "linux-aarch64": _platform("linux", "arm64"),
     "darwin-x86_64": _platform("darwin", "x86_64"),
     "darwin-arm64": _platform("darwin", "arm64"),
+}
+
+# the -D flags of the GN build: tools are built from source (the open source
+# tree has no build/prebuilt)
+OVERRIDES = {
+    "USE_PREBUILT_TOOLS": "no",
 }
 
 # the condition variables a platform does not set are false; these are the
@@ -82,11 +97,21 @@ _VAR_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)
 
 
 class Evaluator:
-    def __init__(self, root, platform, parse_cache=None):
+    def __init__(self, root, platform, parse_cache=None, conf=None):
+        """`conf` (confeval.Conf for the same platform) gives the global
+        variables of the ymake configuration; without it only the platform
+        variables are known."""
         self.root = root
         self.platform_name = platform
         self.platform = PLATFORMS[platform]
         self.cache = parse_cache if parse_cache is not None else {}
+        self.conf = conf
+
+    def base(self, name):
+        """A variable of the configuration or the platform, or None."""
+        if self.conf is not None:
+            return self.conf.value(name) if self.conf.is_set(name) else None
+        return self.platform.get(name)
 
     # -- files ----------------------------------------------------------
 
@@ -104,8 +129,9 @@ class Evaluator:
             name = m.group(1) or m.group(2)
             if name in scope.vars:
                 return scope.vars[name]
-            if name in self.platform:
-                return self.platform[name]
+            got = self.base(name)
+            if got is not None:
+                return got
             if name in scope.builtin:
                 return scope.builtin[name]
             scope.unknown.add(name)
@@ -115,9 +141,7 @@ class Evaluator:
     def lookup(self, name, scope):
         if name in scope.vars:
             return scope.vars[name]
-        if name in self.platform:
-            return self.platform[name]
-        return None
+        return self.base(name)
 
     # -- conditions -----------------------------------------------------
 
@@ -221,7 +245,7 @@ class Evaluator:
                 scope.vars[args[0]] = " ".join(args[1:])
         elif name == "SET_APPEND":
             if args:
-                old = scope.vars.get(args[0], self.platform.get(args[0], ""))
+                old = self.lookup(args[0], scope) or ""
                 scope.vars[args[0]] = (old + " " + " ".join(args[1:])).strip()
         elif name == "DEFAULT":
             if args and self.lookup(args[0], scope) is None:
