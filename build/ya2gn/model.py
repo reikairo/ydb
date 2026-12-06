@@ -514,7 +514,7 @@ def resource_command(args, root, moddir, srcdirs, platform=""):
     args = ["$(PYTHON3_ROOT)/bin/python3", "$(SOURCE_ROOT)/build/scripts/objcopy.py",
             "--compiler", "$(CLANG_ROOT)/bin/clang++", "--objcopy", "$(CLANG_ROOT)/bin/llvm-objcopy",
             "--compressor", "$(TOOL:tools/rescompressor)", "--rescompiler", "$(TOOL:tools/rescompiler)",
-            "--output_obj", out, "--target", toolchain.triple(platform) if platform else ""]
+            "--output_obj", out, "--target", "$(TARGET_TRIPLE)"]   # the same command on every platform
     if inputs:
         args += ["--inputs"] + [i if i.startswith("$(") else "$(SOURCE_ROOT)/" + i for i in inputs]
         args += ["--keys"] + [base64.b64encode(k.encode()).decode() for k in keys]

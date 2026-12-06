@@ -34,6 +34,19 @@ if (current_cpu == "") {
   current_cpu = target_cpu
 }
 
+# the target triple of ymake_conf.py (objcopy.py of RESOURCE takes it)
+if (current_os == "mac") {
+  if (current_cpu == "arm64") {
+    ya_target_triple = "arm64-apple-macos11"
+  } else {
+    ya_target_triple = "x86_64-apple-darwin14"
+  }
+} else if (current_cpu == "arm64") {
+  ya_target_triple = "aarch64-linux-gnu"
+} else {
+  ya_target_triple = "x86_64-linux-gnu"
+}
+
 # the targets add their configs to an empty list
 foreach(_type,
         [

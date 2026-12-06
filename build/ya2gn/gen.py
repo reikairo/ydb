@@ -273,6 +273,7 @@ class Generator:
                            '"--build-root"', "rebase_path(root_gen_dir)",
                            '"--root"', '"JDK_ROOT=$jdk_root"',
                            '"--root"', '"CLANG_ROOT=$clang_bin_path/.."',
+                           '"--root"', '"TARGET_TRIPLE=$ya_target_triple"',
                            gn_string(spec)]
         return a
 
