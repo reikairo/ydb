@@ -25,8 +25,12 @@ SRC = "$(SOURCE_ROOT)"
 
 
 def ya_flags(path):
+    """Per module directory, the -I/-D all its C++ compilations share, less
+    the flags of its toolchain (every compilation of the target, or of the
+    host for directories ya builds only as host tools: those get -DNDEBUG
+    from the host build type)."""
     g = json.load(open(path))
-    per_dir = collections.defaultdict(list)
+    per_dir = {False: collections.defaultdict(list), True: collections.defaultdict(list)}
     for n in g["graph"]:
         if n.get("kv", {}).get("p") != "CC" or not n.get("cmds"):
             continue
@@ -34,9 +38,12 @@ def ya_flags(path):
         if not args or not args[-1].endswith(".cpp"):
             continue
         fl = frozenset(a for a in args if a.startswith(("-I", "-D")))
-        per_dir[n.get("target_properties", {}).get("module_dir")].append(fl)
-    every = frozenset.intersection(*[f for fs in per_dir.values() for f in fs])
-    return {d: frozenset.intersection(*fs) - every for d, fs in per_dir.items()}, every
+        host = bool(n.get("host_platform"))
+        per_dir[host][n.get("target_properties", {}).get("module_dir")].append(fl)
+    every = {h: frozenset.intersection(*[f for fs in per_dir[h].values() for f in fs]) for h in per_dir}
+    out = {d: frozenset.intersection(*fs) - every[True] for d, fs in per_dir[True].items()}
+    out.update({d: frozenset.intersection(*fs) - every[False] for d, fs in per_dir[False].items()})
+    return out, every[False] | every[True]
 
 
 def norm_dir(d, root):
@@ -102,7 +109,7 @@ def main():
         if (m.path, m.module) in seen:
             continue
         seen[(m.path, m.module)] = m
-        todo.extend(g.peers(m))
+        todo.extend(g.deps(m))
     fl = Flags(g, root)
     compared = 0
     same = 0

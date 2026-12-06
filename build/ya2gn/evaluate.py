@@ -7,6 +7,7 @@ build/ymake_conf.py: os_variables, arch_variables, and the fixed facts of the
 toolchain GN builds with: clang, open source, no sanitizer).
 """
 
+import glob as globmod
 import os
 import re
 from dataclasses import dataclass, field
@@ -130,10 +131,41 @@ def _plugin_copy(args):
     return out
 
 
+def _plugin_resource_files(args):
+    """RESOURCE_FILES of build/plugins/res.py: RESOURCE(DONT_PARSE [DONT_COMPRESS]
+    path resfs/file/KEY - resfs/src/resfs/file/KEY=PATH-FROM-ROOT ...). The
+    path from the root is left as ${rootrel;input:"path"}: the model finds
+    the file."""
+    res = []
+    if args:
+        res.append("DONT_PARSE")
+    if "DONT_COMPRESS" in args:
+        res.append("DONT_COMPRESS")
+    prefix, strip, dest = "", None, None
+    it = iter(args)
+    for a in it:
+        if a == "DONT_COMPRESS":
+            continue
+        if a == "PREFIX":
+            prefix, dest = next(it, ""), None
+        elif a == "DEST":
+            dest, prefix = next(it, ""), None
+        elif a == "STRIP":
+            strip = next(it, "")
+        else:
+            rel = a[len(strip):] if strip and a.startswith(strip) else a
+            key = "resfs/file/" + (dest or ((prefix or "") + rel))
+            if key in res:
+                continue
+            res += ["-", 'resfs/src/%s=${rootrel;input:"%s"}' % (key, a), a, key]
+    return [("RESOURCE", res)]
+
+
 # macros of build/plugins (Python in ymake), reimplemented: name -> function
 # of the arguments giving the calls it makes
 PLUGINS = {
     "COPY": _plugin_copy,
+    "RESOURCE_FILES": _plugin_resource_files,
 }
 
 # extensions SRCS compiles directly (no _SRC command evaluated for them)
@@ -195,199 +227,6 @@ def _self_ref(name):
 # assignments and their conditions (shared with the conf)
 _Op = confeval.Op
 _Cond = confeval.Cond
-
-
-def _os_variables(os_name):
-    """build/ymake_conf.py Platform.os_variables (os 'linux' or 'macos')."""
-    out = [os_name.upper(), "OS_" + os_name.upper()]
-    if os_name == "macos":
-        out += ["DARWIN", "OS_DARWIN"]
-    return out
-
-
-def _arch_variables(os_name, arch):
-    """build/ymake_conf.py Platform.arch_variables (arch 'x86_64' or 'arm64')."""
-    if arch == "x86_64":
-        return ["ARCH_X86_64"]
-    # arm64 is armv8: ARCH_ARM64 and ARCH_ARM; linux armv8 and macos arm64
-    # are also ARCH_AARCH64
-    return ["ARCH_ARM64", "ARCH_ARM", "ARCH_AARCH64"]
-
-
-def _platform(os_name, arch):
-    """The variables build/ymake_conf.py emits for a native build on
-    `os_name` ('linux' or 'macos') and `arch` ('x86_64' or 'arm64'), and the
-    fixed facts of the toolchain GN builds with (clang 20, open source, no
-    sanitizer, relwithdebinfo)."""
-    compat = "DARWIN" if os_name == "macos" else os_name.upper()
-    canon = ("darwin" if os_name == "macos" else os_name) + ("" if arch == "x86_64" else "-" + arch)
-    v = {
-        "OPENSOURCE": "yes",
-        "CLANG": "yes",
-        "UNIX": "yes",
-        "POSIX": "yes",
-        "ARCH_TYPE_64": "yes",
-        "SANITIZER_TYPE": "",
-        "MUSL": "no",
-        # ya make --build relwithdebinfo, as YDB is built (no NDEBUG)
-        "BUILD_TYPE": "RELWITHDEBINFO",
-        "BT_RELWITHDEBINFO": "yes",
-        "_BUILD_RELEASE": "yes",
-        "USE_SSE4": "yes" if arch == "x86_64" else "no",
-        "PYTHON3": "yes",
-        "PYTHON2": "no",
-        "_RUST_MODE": "",
-        # print_target_settings, print_host_settings, compilers, linkers
-        "TARGET_PLATFORM": compat,
-        "HOST_PLATFORM": compat,
-        "CANONIZED_TARGET_PLATFORM": canon,
-        "CANONIZED_HOST_PLATFORM": canon,
-        "HARDWARE_ARCH": "64",
-        "HARDWARE_TYPE": arch,
-        "COMPILER_ID": "CLANG",
-        "COMPILER_VERSION": "20",
-        "_DEFAULT_LINKER_ID": "lld",
-    }
-    for name in _os_variables(os_name) + _arch_variables(os_name, arch):
-        v[name] = "yes"
-        v["HOST_" + name] = "yes"
-    return v
-
-
-PLATFORMS = {
-    "linux-x86_64": _platform("linux", "x86_64"),
-    "linux-aarch64": _platform("linux", "arm64"),
-    "darwin-x86_64": _platform("macos", "x86_64"),
-    "darwin-arm64": _platform("macos", "arm64"),
-}
-
-# the -D flags of the GN build: tools are built from source (the open source
-# tree has no build/prebuilt)
-OVERRIDES = {
-    "USE_PREBUILT_TOOLS": "no",
-}
-
-def _plugin_copy(args):
-    """COPY of build/plugins/cp.py: COPY_FILE of each file."""
-    words = " ".join(args).split()
-    single = {"RESULT": "", "FROM": "", "DESTINATION": ""}
-    flags = {"KEEP_DIR_STRUCT": False, "AUTO": False, "WITH_CONTEXT": False}
-    output_includes = []
-    files = []
-    i = 0
-    current = None
-    while i < len(words):
-        w = words[i]
-        if w in single:
-            single[w] = words[i + 1] if i + 1 < len(words) else ""
-            i += 2
-            current = None
-            continue
-        if w in flags:
-            flags[w] = True
-            current = None
-        elif w == "OUTPUT_INCLUDES":
-            current = output_includes
-        elif current is not None:
-            current.append(w)
-        else:
-            files.append(w)
-        i += 1
-    out = []
-    targets = []
-    for source in files:
-        parts = source.split("/")
-        rel = "/".join(parts[:-1]) if flags["KEEP_DIR_STRUCT"] else ""
-        src = os.path.join(single["FROM"], rel, parts[-1])
-        dst = os.path.join(single["DESTINATION"], rel, parts[-1])
-        targets.append(dst)
-        out.append(("COPY_FILE", ([] if flags["WITH_CONTEXT"] else ["TEXT"]) + [src, dst]
-                    + ["OUTPUT_INCLUDES"] + output_includes
-                    + (["OUTPUT_INCLUDES", src] if flags["WITH_CONTEXT"] else [])
-                    + (["AUTO"] if flags["AUTO"] else [])))
-    if single["RESULT"]:
-        out.append(("SET", [single["RESULT"]] + targets))
-    return out
-
-
-# macros of build/plugins (Python in ymake), reimplemented: name -> function
-# of the arguments giving the calls it makes
-PLUGINS = {
-    "COPY": _plugin_copy,
-}
-
-# extensions SRCS compiles directly (no _SRC command evaluated for them)
-COMPILED_EXTS = {"c", "cc", "cpp", "cxx", "C", "m", "mm", "S", "s", "asm", "h", "hh",
-                 "hpp", "hxx", "H", "inc", "ipp", "def", "auxcpp", "sfdl"}
-
-# the calls whose conf macro is not expanded: the module model implements
-# them itself (SRCS: GLOBAL marks the next file, the extension selects _SRC)
-LEAVES = {"SRCS"}
-
-# the condition variables a platform does not set are false; these are the
-# names known to mean something else in conditions
-_FALSY = ("", "no", "false", "0", "off")
-
-
-class EvalError(Exception):
-    pass
-
-
-@dataclass
-class ECall:
-    name: str
-    args: list          # [str], expanded; quoted arguments lose the quotes
-    path: str           # the file of the call (ya.make or an INCLUDEd one)
-    line: int
-    via: tuple = ()     # the conf macros this call is in the body of, outermost first
-    op: str = ""        # an assignment in a macro body: '=' or '+=' (name is the variable)
-    expanded: bool = False  # the body of the conf macro of this name was evaluated
-    frame: dict = None  # a property (.CMD...): the bound macro parameters
-
-
-@dataclass
-class Evaluated:
-    path: str                       # the ya.make, relative to the root
-    platform: str
-    calls: list = field(default_factory=list)
-    vars: dict = field(default_factory=dict)
-    unknown: set = field(default_factory=set)   # variables read but never set
-    module: str = ""                # the conf module (a variant for a multimodule)
-    module_args: list = field(default_factory=list)
-    multimodule: str = ""           # the multimodule of the ya.make, if any
-    variants: list = field(default_factory=list)    # its variants
-    props: dict = field(default_factory=dict)  # .NAME of the module chain -> [value], base first
-
-
-_VAR_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)")
-
-_self_ref_cache = {}
-
-
-def _self_ref(name):
-    r = _self_ref_cache.get(name)
-    if r is None:
-        r = re.compile(r"\$\{%s\}|\$%s(?![A-Za-z0-9_])" % (name, name))
-        _self_ref_cache[name] = r
-    return r
-
-
-@dataclass
-class _Op:
-    """An assignment to a module variable."""
-    op: str             # '=' or '+='
-    raw: str            # as written, the macro parameters substituted
-    conds: tuple = ()   # (_Cond...) all of which must hold
-
-
-@dataclass
-class _Cond:
-    kind: str           # 'when' or 'select'
-    text: str           # the condition, or the select expression
-    frame: dict         # the macro parameters it sees
-    expect: bool = True     # when: the value the condition must have
-    labels: tuple = None    # select: the labels of the case, None for default
-    all_labels: tuple = ()  # select: the labels of all cases
 
 
 class Evaluator:
@@ -652,6 +491,28 @@ class Evaluator:
                 return
         self.invoke(name, args, path, st.line, scope, ())
 
+    def glob(self, args, scope):
+        """The files of _GLOB patterns, relative to the module directory
+        (** crosses directories), as absolute paths."""
+        moddir = os.path.join(self.root, scope.builtin["MODDIR"])
+        pats, excl, cur = [], [], None
+        cur = pats
+        for a in args:
+            if a == "EXCLUDE":
+                cur = excl
+            elif a == "RESTRICTIONS":
+                break
+            else:
+                cur.append(a)
+        found = set()
+        for p in pats:
+            full = p if os.path.isabs(p) else os.path.join(moddir, p)
+            found.update(f for f in globmod.glob(full, recursive=True) if os.path.isfile(f))
+        for p in excl:
+            full = p if os.path.isabs(p) else os.path.join(moddir, p)
+            found -= set(globmod.glob(full, recursive=True))
+        return sorted(os.path.normpath(f) for f in found)
+
     def module_list(self, scope, prop):
         """The words of a module property over its chain (.ALIASES, .IGNORED)."""
         out = []
@@ -686,6 +547,11 @@ class Evaluator:
                 self.assign(scope, args[0], "+=", " ".join(mine))
                 if glob:
                     self.assign(scope, args[0] + "_GLOBAL", "+=", " ".join(glob))
+        elif name == "_GLOB":
+            # _GLOB(VAR patterns... [EXCLUDE patterns...] [RESTRICTIONS ...]),
+            # built into ymake: VAR gets the matching files (absolute, sorted)
+            if args:
+                self.assign(scope, args[0], "=", " ".join(self.glob(args[1:], scope)))
         elif name == "DEFAULT":
             if args and self.lookup(args[0], scope) is None:
                 self.assign(scope, args[0], "=", " ".join(args[1:]))

@@ -62,6 +62,21 @@ class Graph:
             out.extend(x for x in self.models(m.path) if x.module == v)
         return out
 
+    def tools(self, m):
+        """The programs the commands of m run (${tool:DIR}), built for the
+        host: the Program variant of each tool directory."""
+        out = []
+        for c in m.commands:
+            for d in c.tools:
+                got = [x for x in self.models(d) if x.node_type == "Program"]
+                if got and got[0] not in out:
+                    out.append(got[0])
+        return out
+
+    def deps(self, m):
+        """Everything building m needs: peers and tools."""
+        return self.peers(m) + [t for t in self.tools(m)]
+
 
 def main():
     root = os.path.abspath(sys.argv[1])

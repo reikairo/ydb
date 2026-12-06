@@ -8,6 +8,7 @@ ones the model has that ya does not compile ("extra"). Joined sources
 Usage: check_graph.py ROOT GRAPH.json PLATFORM DIR...
 """
 
+import base64
 import collections
 import json
 import os
@@ -78,7 +79,7 @@ def main():
         if (m.path, m.module) in seen:
             continue
         seen[(m.path, m.module)] = m
-        todo.extend(g.peers(m))
+        todo.extend(g.deps(m))
     mine = collections.defaultdict(set)
     for m in seen.values():
         mine[m.path] |= model_sources(m, root)
@@ -99,7 +100,51 @@ def main():
         print("  %s: missing %d %s; extra %d %s" % (
             d, len(missing[d]), " ".join(sorted(missing[d])[:3]),
             len(extra[d]), " ".join(sorted(extra[d])[:3])))
+    compare_resources(sys.argv[2], seen.values())
     return 0
+
+
+def ya_resources(path):
+    """dir -> {('file', input, key) | ('kv', text)} of the objcopy commands
+    (RESOURCE) of the graph."""
+    g = json.load(open(path))
+    out = collections.defaultdict(set)
+    for n in g["graph"]:
+        args = n["cmds"][-1]["cmd_args"] if n.get("cmds") else []
+        if len(args) < 2 or not args[1].endswith("build/scripts/objcopy.py"):
+            continue
+        d = n.get("target_properties", {}).get("module_dir")
+        opt, vals = None, {"--inputs": [], "--keys": [], "--kvs": []}
+        for a in args[2:]:
+            if a.startswith("--"):
+                opt = a
+                continue
+            if opt in vals:
+                vals[opt].append(a)
+        keys = [base64.b64decode(k).decode() for k in vals["--keys"]]
+        for i, k in zip(vals["--inputs"], keys):
+            out[d].add(("file", i[len(SRC):] if i.startswith(SRC) else i, k))
+        out[d].update(("kv", kv) for kv in vals["--kvs"])
+    return out
+
+
+def compare_resources(graph, models):
+    ya = ya_resources(graph)
+    mine = collections.defaultdict(set)
+    for m in models:
+        for c in m.commands:
+            if c.macro == "RESOURCE":
+                mine[m.path].update(("file", i, k) for i, k in zip(c.frame["Inputs"], c.frame["Keys"]))
+                mine[m.path].update(("kv", kv) for kv in c.frame["Kvs"])
+    dirs = set(ya) | set(mine)
+    same = sum(len(ya[d] & mine[d]) for d in dirs)
+    print("resources: ya %d, model %d, common %d" % (sum(map(len, ya.values())),
+                                                    sum(map(len, mine.values())), same))
+    for d in sorted(dirs):
+        lack, more = ya[d] - mine[d], mine[d] - ya[d]
+        if lack or more:
+            print("  %s: ya only %d %s; model only %d %s" % (d, len(lack), sorted(lack)[:2],
+                                                           len(more), sorted(more)[:2]))
 
 
 if __name__ == "__main__":

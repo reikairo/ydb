@@ -14,6 +14,7 @@ evaluator gives (evaluate.Evaluated): what the BUILD.gn generator needs.
     commands    the .CMD properties of the macros called, with their outputs
 """
 
+import hashlib
 import os
 import re
 from dataclasses import dataclass, field
@@ -224,6 +225,12 @@ def build(ev, root):
         if name in COPY_MACROS:
             copies.append(c.args)
             continue
+        if name == "RESOURCE":
+            cmd = resource_command(c.args, root, moddir, m.srcdirs)
+            if cmd is not None:
+                m.commands.append(cmd)
+                m.sources.append(Source(cmd.outputs[0], True, True))
+            continue
         if c.expanded:
             continue
         if name == "SRCS" and not c.op:
@@ -313,6 +320,38 @@ def build(ev, root):
         if v in ev.vars:
             m.vars[v] = ev.vars[v]
     return m
+
+
+_ROOTREL_RE = re.compile(r'\$\{rootrel;input:"([^"]*)"\}')
+_RESOURCE_FLAGS = ("DONT_PARSE", "DONT_COMPRESS", "FORCE_TEXT")
+
+
+def resource_command(args, root, moddir, srcdirs):
+    """RESOURCE([FORCE_TEXT] [Src Key]* [- Key=Value]*), built into ymake: the
+    files go into an object of the module, compressed by tools/rescompressor,
+    with the registration tools/rescompiler writes (build/scripts/objcopy.py
+    on darwin and linux). The object is a GLOBAL source (the resources are
+    found at run time, nothing refers to them)."""
+    words = [a for a in args if a not in _RESOURCE_FLAGS]
+    inputs, keys, kvs = [], [], []
+    i = 0
+    while i < len(words):
+        if words[i] == "-":
+            if i + 1 < len(words):
+                kvs.append(_ROOTREL_RE.sub(lambda mm: _input_path(mm.group(1), root, moddir, srcdirs),
+                                           words[i + 1]))
+            i += 2
+            continue
+        if i + 1 < len(words):
+            inputs.append(_input_path(words[i], root, moddir, srcdirs))
+            keys.append(words[i + 1])
+        i += 2
+    if not inputs and not kvs:
+        return None
+    digest = hashlib.md5("\n".join(inputs + keys + kvs).encode()).hexdigest()[:26]
+    out = "$(BUILD_ROOT)/%s/objcopy_%s.o" % (moddir, digest)
+    return Command("RESOURCE", "", {"Inputs": inputs, "Keys": keys, "Kvs": kvs}, [out], [],
+                   inputs=list(inputs), tools=["tools/rescompressor", "tools/rescompiler"])
 
 
 def _find(path, root, moddir):
