@@ -7,6 +7,14 @@
 # generator puts in source_sets (their objects go to the link directly).
 # link.py sorts the archives as ya does: a library after its dependencies.
 
+# The build dir is ya's build root and must be outside the source tree, as
+# ya's is: the commands search the source root before the build root
+# (protoc -I=$(SOURCE_ROOT) -I=$(BUILD_ROOT)), and a generated file under a
+# build dir inside the tree would get the path of the source root
+# (out/x/gen/a/b.proto -> out/x/gen/a/b.pb.h).
+assert(filter_include([ rebase_path(root_build_dir, "//") ], [ "../*", "/*" ]) != [],
+       "the build dir must be outside the source tree: gn gen ../<dir>")
+
 toolchain("clang") {
   assert(clang_bin_path != "", "set clang_bin_path (the bin dir of clang) in args.gn")
   cc = "$clang_bin_path/clang"

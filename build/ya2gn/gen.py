@@ -367,7 +367,12 @@ class Generator:
                          for f in self.peer_global_flags(m, var, ())
                          if f not in args and not model.UNSET_RE.search(f)]
                 args[1:1] = extra
-            cmds.append(dict(seg, args=args))
+            env = {}
+            for k, v in seg.get("env", {}).items():
+                for t, path in tools.items():
+                    v = v.replace(t, path)
+                env[k] = v
+            cmds.append(dict(seg, args=args, env=env))
         if includes or any(s["args"] and (s["args"][0] in ("clang", "clang++")
                                          or any(x.endswith("clang_wrapper.py") for x in s["args"]))
                            for s in cmds):

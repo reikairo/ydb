@@ -329,8 +329,10 @@ def render_argv(words, main, root, moddir, srcdirs, from_srcs=False):
             segs[-1]["stdout"] = rendered
             continue
         if w.has("env"):
+            # M4=${tool:M4_PATH}: the program; a path of the tree from the root
             k, _, v = t.partition("=")
-            segs[-1]["env"][k] = v
+            v = "$(TOOL:%s)" % v.strip('"') if w.has("tool") else inputs.get(v, v)
+            segs[-1]["env"][k] = v.replace(root.rstrip("/"), "$(SOURCE_ROOT)")
             continue
         if rendered is not None:
             arg = t.replace(ref, rendered, 1) if ref in t else rendered
