@@ -36,6 +36,8 @@ def ya_outputs(path, inputs=None):
         args = n["cmds"][-1]["cmd_args"] if n.get("cmds") else []
         if kind == "AR" and args and args[0].endswith("/archiver"):
             kind = "ARCHIVE"     # ARCHIVE(): tools/archiver, not a library
+        elif kind == "LD" and args and args[0].endswith("/llvm-link"):
+            kind = "LLVM_LINK"   # bitcode, not a program
         elif kind in SKIP or (len(args) > 1 and args[1].endswith("build/scripts/objcopy.py")):
             continue   # resources: check_graph compares their files and keys
         d = n.get("target_properties", {}).get("module_dir")

@@ -290,6 +290,8 @@ def build(ev, root):
             gen = "$(BUILD_ROOT)/" + i
             if not i.startswith("$(") and gen in outputs and not os.path.exists(os.path.join(root, i)):
                 cmd.inputs[k] = gen
+                if cmd.macro == "RESOURCE":
+                    cmd.frame["Inputs"] = [gen if x == i else x for x in cmd.frame["Inputs"]]
     for cmd in m.commands:
         if cmd.macro in COPY_MACROS:
             continue

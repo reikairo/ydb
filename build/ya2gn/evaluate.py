@@ -88,7 +88,7 @@ OVERRIDES = {
     "USE_PREBUILT_TOOLS": "no",
 }
 
-def _plugin_copy(args):
+def _plugin_copy(args, ev=None, scope=None):
     """COPY of build/plugins/cp.py: COPY_FILE of each file."""
     words = " ".join(args).split()
     single = {"RESULT": "", "FROM": "", "DESTINATION": ""}
@@ -131,7 +131,7 @@ def _plugin_copy(args):
     return out
 
 
-def _plugin_resource_files(args):
+def _plugin_resource_files(args, ev=None, scope=None):
     """RESOURCE_FILES of build/plugins/res.py: RESOURCE(DONT_PARSE [DONT_COMPRESS]
     path resfs/file/KEY - resfs/src/resfs/file/KEY=PATH-FROM-ROOT ...). The
     path from the root is left as ${rootrel;input:"path"}: the model finds
@@ -161,11 +161,69 @@ def _plugin_resource_files(args):
     return [("RESOURCE", res)]
 
 
+def _plugin_llvm_bc(args, ev, scope):
+    """LLVM_BC of build/plugins/llvm_bc.py: each file compiled to bitcode,
+    linked, optimized, then a resource (or machine code)."""
+    opts = {"SYMBOLS": [], "NAME": [""], "SUFFIX": [""]}
+    flags = {"GENERATE_MACHINE_CODE": False, "NO_COMPILE": False}
+    files = []
+    cur = None
+    for a in args:
+        if a in opts:
+            cur = a
+            if a != "SYMBOLS":
+                opts[a] = []
+        elif a in flags:
+            flags[a] = True
+            cur = None
+        elif cur is not None:
+            opts[cur].append(a)
+            if cur != "SYMBOLS":
+                cur = None
+        else:
+            files.append(a)
+    name = "".join(opts["NAME"])
+    obj_suf = "".join(opts["SUFFIX"]) or ev.lookup("OBJ_SUF", scope) or ""
+    merged = name + "_merged" + obj_suf + ".bc"
+    out_bc = name + "_optimized" + obj_suf + ".bc"
+    moddir = scope.builtin["MODDIR"]
+    calls, bcs = [], []
+    for x in files:
+        # rootrel_arc_src of _common.py: a file not in the module directory
+        # stays as written (ya graph: $(BUILD_ROOT)/yt_codec_bc.cpp.16.bc)
+        if x.startswith("${ARCADIA_ROOT}/") or x.startswith(ev.root.rstrip("/") + "/"):
+            rel = os.path.relpath(x.replace("${ARCADIA_ROOT}", ev.root), ev.root)
+        elif os.path.exists(os.path.join(ev.root, moddir, x)):
+            rel = os.path.normpath(os.path.join(moddir, x))
+        else:
+            rel = x
+        bc = "$(BUILD_ROOT)/" + rel + obj_suf + ".bc"
+        if not flags["NO_COMPILE"]:
+            macro = ("LLVM_COMPILE_C" if x.endswith(".c") else
+                     "LLVM_COMPILE_LL" if x.endswith(".ll") else "LLVM_COMPILE_CXX")
+            calls.append((macro, [rel, bc]))
+        bcs.append(bc)
+    calls.append(("LLVM_LINK", [merged] + bcs))
+    passes = ["default<O2>", "globalopt", "globaldce"]
+    opt = []
+    if opts["SYMBOLS"]:
+        passes.append("internalize")
+        opt.append("-internalize-public-api-list=" + "#".join(opts["SYMBOLS"]))
+    opt.append("'-passes=\"%s\"'" % ",".join(passes))
+    calls.append(("LLVM_OPT", [merged, out_bc] + opt))
+    if flags["GENERATE_MACHINE_CODE"]:
+        calls.append(("LLVM_LLC", [out_bc, "-O2"]))
+    else:
+        calls.append(("RESOURCE", [out_bc, "/llvm_bc/" + name]))
+    return calls
+
+
 # macros of build/plugins (Python in ymake), reimplemented: name -> function
 # of the arguments giving the calls it makes
 PLUGINS = {
     "COPY": _plugin_copy,
     "RESOURCE_FILES": _plugin_resource_files,
+    "LLVM_BC": _plugin_llvm_bc,
 }
 
 # extensions SRCS compiles directly (no _SRC command evaluated for them)
@@ -574,7 +632,7 @@ class Evaluator:
         plugin = PLUGINS.get(name)
         if plugin is not None and self.conf is not None:
             ec.expanded = True
-            for sub_name, sub_args in plugin(args):
+            for sub_name, sub_args in plugin(args, self, scope):
                 self.invoke(sub_name, sub_args, path, line, scope, via + (name,))
             return
         if name == "SRCS" and self.conf is not None and not ec.op:
