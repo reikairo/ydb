@@ -249,12 +249,12 @@ _NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 def _reference_end(text, i):
     """The index after the reference starting with the '$' at text[i]."""
     if i + 1 < len(text) and text[i + 1] == "{":
-        return _scan_brace(text, i + 1)
+        return _scan_brace(text, i)
     m = _NAME_RE.match(text, i + 1)
     return m.end() if m else i + 1
 
 
-def expand(text, lookup, unknown=None, call=None):
+def expand(text, lookup, unknown=None, call=None, params=None):
     """Expands $NAME, ${NAME} and ${mods:NAME}; `lookup(name)` gives a list of
     words or None (unknown: the reference stays as written and its name goes
     to `unknown`). `call(name, argtext)` gives the text of $NAME(args) or
@@ -266,7 +266,14 @@ def expand(text, lookup, unknown=None, call=None):
         c = text[i]
         if c == "\\" and i + 1 < n and text[i + 1] == "$":
             end = _reference_end(text, i + 1)
-            out.append(text[i + 1:end])
+            ref = text[i + 1:end]
+            if params:
+                # the reference waits, the macro parameters inside it do not
+                # (\${tool:"$Tool"})
+                ref = ref[0] + re.sub(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)",
+                                     lambda m: " ".join(params[m.group(1) or m.group(2)])
+                                     if (m.group(1) or m.group(2)) in params else m.group(0), ref[1:])
+            out.append(ref)
             i = end
             continue
         if c != "$" or i + 1 >= n:
@@ -275,7 +282,7 @@ def expand(text, lookup, unknown=None, call=None):
             continue
         nxt = text[i + 1]
         if nxt == "{":
-            end = _scan_brace(text, i + 1)
+            end = _scan_brace(text, i)
             inner = text[i + 2:end - 1]
             mods_text, colon, name = inner.rpartition(":")
             if not colon:
@@ -309,7 +316,7 @@ def expand(text, lookup, unknown=None, call=None):
         name = m.group(0)
         if call is not None and m.end() < n and text[m.end()] == "(":
             end = _scan_paren(text, m.end())
-            got = call(name, expand(text[m.end() + 1:end - 1], lookup, unknown, call))
+            got = call(name, expand(text[m.end() + 1:end - 1], lookup, unknown, call, params))
             if got is not None:
                 out.append(got)
                 i = end

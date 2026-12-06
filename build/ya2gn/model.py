@@ -154,7 +154,8 @@ def build(ev, root):
         if name.startswith("."):
             continue
         if name == "_SRC" and len(c.args) >= 2:
-            single.append(c.args)
+            if not (c.via and c.via[-1] == "SRCS"):
+                single.append(c.args)
             continue
         if name in COPY_MACROS:
             copies.append(c.args)

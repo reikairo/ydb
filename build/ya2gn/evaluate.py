@@ -133,6 +133,10 @@ PLUGINS = {
     "COPY": _plugin_copy,
 }
 
+# extensions SRCS compiles directly (no _SRC command evaluated for them)
+COMPILED_EXTS = {"c", "cc", "cpp", "cxx", "C", "m", "mm", "S", "s", "asm", "h", "hh",
+                 "hpp", "hxx", "H", "inc", "ipp", "def", "auxcpp", "sfdl"}
+
 # the calls whose conf macro is not expanded: the module model implements
 # them itself (SRCS: GLOBAL marks the next file, the extension selects _SRC)
 LEAVES = {"SRCS"}
@@ -269,6 +273,21 @@ class Evaluator:
                 val = _self_ref(name).sub(lambda m, v=val: v, op.raw)
         return self.expand(val, scope, stack)
 
+    def var_raw(self, name, scope):
+        """A module variable with its assignments applied, not expanded."""
+        if self.conf is not None:
+            val = self.conf.raw.get(name, "")
+        else:
+            val = self.platform.get(name, "")
+        for op in scope.vars.get(name, ()):
+            if op.conds and not self.conds_hold(op.conds, scope, (name,)):
+                continue
+            if op.op == "+=":
+                val = (val + " " + op.raw).strip() if val else op.raw
+            else:
+                val = _self_ref(name).sub(lambda m, v=val: v, op.raw)
+        return val
+
     def lookup(self, name, scope):
         if name in scope.vars:
             return self.var_value(name, scope)
@@ -387,6 +406,8 @@ class Evaluator:
                        scope.module, scope.module_args, scope.multimodule, scope.variants,
                        scope.props)
         ev.cond_unset = scope.cond_unset
+        ev.scope = scope            # for the commands (cmdeval) after the run
+        ev.evaluator = self
         return ev
 
     def run_all(self, rel):
@@ -456,6 +477,14 @@ class Evaluator:
             for sub_name, sub_args in plugin(args):
                 self.invoke(sub_name, sub_args, path, line, scope, via + (name,))
             return
+        if name == "SRCS" and self.conf is not None and not ec.op:
+            # each file of a generating kind goes through _SRC(ext file): its
+            # specialization gives the command (proto, rl6, in...) with its
+            # .PEERDIR; plain compilations are left to the model
+            for a in args:
+                ext = a.rsplit(".", 1)[1] if "." in os.path.basename(a) else ""
+                if a != "GLOBAL" and ext and ext not in COMPILED_EXTS and "$" not in a:
+                    self.invoke("_SRC", [ext, a], path, line, scope, via + ("SRCS",))
         if name == "END":
             self.module_end(path, line, scope)
         if self.conf is not None and name not in self.conf.macros and (
@@ -588,7 +617,7 @@ class Evaluator:
                 return ""
             frame = macros.bind(macros.parse_params(m.params), args)
             return macros.expand(cmd, self.frame_lookup(frame, scope), None,
-                                 self.inline_call(scope, depth + 1))
+                                 self.inline_call(scope, depth + 1), frame)
         return call
 
     def frame_args(self, values, frame, scope):
