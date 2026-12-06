@@ -126,6 +126,16 @@ def overrides(root):
         path = os.path.join(root, rel)
         if os.path.exists(path):
             out.update(_ya_conf_flags(path))
+    # the flags variables of [flags] (ymake_conf.py makes them USER_CFLAGS...,
+    # userify_presets) do not reach the target platform: in the ya graph of
+    # ydbd on darwin-arm64 CFLAGS = "-fno-omit-frame-pointer
+    # -Wno-unknown-argument" of build/internal/ya.conf is in every compile of
+    # the host platform and in none of the target, while USE_IDN=static of the
+    # same table is (libidn/static). How ya drops them is not known here;
+    # this follows the graph
+    for key in ("CFLAGS", "CXXFLAGS", "CONLYFLAGS", "LDFLAGS", "USER_CFLAGS", "USER_CXXFLAGS",
+                "USER_CONLYFLAGS"):
+        out.pop(key, None)
     out.setdefault("USE_PREBUILT_TOOLS", "no")
     # ya builds the target platform without PIC (-DFORCE_NO_PIC=yes unless
     # --pic; only its host tools are PIC): objects are x.o, not x.pic.o
