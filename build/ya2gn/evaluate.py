@@ -92,6 +92,7 @@ class ECall:
     via: tuple = ()     # the conf macros this call is in the body of, outermost first
     op: str = ""        # an assignment in a macro body: '=' or '+=' (name is the variable)
     expanded: bool = False  # the body of the conf macro of this name was evaluated
+    frame: dict = None  # a property (.CMD...): the bound macro parameters
 
 
 @dataclass
@@ -356,6 +357,22 @@ class Evaluator:
         elif name == "SET_APPEND":
             if args:
                 self.assign(scope, args[0], "+=", " ".join(args[1:]))
+        elif name == "SET_APPEND_WITH_GLOBAL":
+            # X gets all the values, X_GLOBAL those marked GLOBAL (it marks
+            # the next value)
+            if args:
+                mine, glob, mark = [], [], False
+                for a in args[1:]:
+                    if a == "GLOBAL":
+                        mark = True
+                        continue
+                    mine.append(a)
+                    if mark:
+                        glob.append(a)
+                    mark = False
+                self.assign(scope, args[0], "+=", " ".join(mine))
+                if glob:
+                    self.assign(scope, args[0] + "_GLOBAL", "+=", " ".join(glob))
         elif name == "DEFAULT":
             if args and self.lookup(args[0], scope) is None:
                 self.assign(scope, args[0], "=", " ".join(args[1:]))
@@ -531,8 +548,11 @@ class Evaluator:
                 # kept as written but for the macro parameters
                 raw = macros.expand(it.value, lambda n: frame.get(n))
                 if it.name.startswith("."):
-                    # a property (.CMD, .SEM, .PEERDIR...)
-                    scope.calls.append(ECall(it.name, [raw], path, line, via, it.op))
+                    # a property (.CMD, .SEM, .PEERDIR...): as written, with
+                    # the parameters apart (the modifiers of a reference say
+                    # which values are inputs and outputs)
+                    scope.calls.append(ECall(it.name, [it.value], path, line, via, it.op,
+                                             frame=frame))
                     continue
                 self.assign(scope, it.name, it.op, raw, conds)
                 if conds:
