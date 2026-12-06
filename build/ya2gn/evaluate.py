@@ -92,11 +92,43 @@ TOOLCHAINS = {
     "darwin-arm64": toolchain.items("macos", "arm64"),
 }
 
-# the -D flags of the GN build: tools are built from source (the open source
-# tree has no build/prebuilt)
-OVERRIDES = {
-    "USE_PREBUILT_TOOLS": "no",
-}
+# the ya.conf files ya reads in the source tree, in the order it reads them;
+# their [flags] tables are `ya make -DNAME=VALUE`
+YA_CONFS = ("build/internal/ya.conf", "ya.conf")
+
+
+def _ya_conf_flags(path):
+    """The [flags] table of the ya.conf (TOML) at `path`: name -> value."""
+    out = {}
+    table = None
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            if line.startswith("["):
+                table = line.split("]", 1)[0].strip("[ ")
+                continue
+            if table != "flags" or "=" not in line:
+                continue
+            name, value = (s.strip() for s in line.split("=", 1))
+            m = re.match(r"""^("([^"]*)"|'([^']*)'|([^#\s]*))""", value)
+            out[name] = next(g for g in m.groups()[1:] if g is not None)
+    return out
+
+
+def overrides(root):
+    """The -D flags of the build: [flags] of the ya.conf files of `root`
+    (YDB: OPENSOURCE, USE_PREBUILT_TOOLS=no -- the open source tree has no
+    build/prebuilt --, USE_ICONV/USE_IDN/USE_AIO=static, CFLAGS...)."""
+    out = {}
+    for rel in YA_CONFS:
+        path = os.path.join(root, rel)
+        if os.path.exists(path):
+            out.update(_ya_conf_flags(path))
+    out.setdefault("USE_PREBUILT_TOOLS", "no")
+    return out
+
 
 def _plugin_copy(args, ev=None, scope=None):
     """COPY of build/plugins/cp.py: COPY_FILE of each file."""

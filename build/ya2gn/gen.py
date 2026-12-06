@@ -15,11 +15,16 @@ directory, the others <dir>_<variant>):
     SRC(f flags), SRC_C_AVX2...
                 a source_set <name>__f<N> per set of flags
     ADDINCL     config <name>__local (with the module's own flags);
-                ONE_LEVEL: public_configs <name>__one_level; GLOBAL and the
-                _GLOBAL flags: all_dependent_configs <name>__global
-                (transitive, as ya's GLOBAL)
+                ONE_LEVEL: config <name>__one_level, which the direct
+                consumers name; GLOBAL and the _GLOBAL flags:
+                public_configs <name>__global, carried through the
+                public_deps of the peers (transitive, as ya's GLOBAL)
+    commands    an action per command of a module (run_cmd.py runs it),
+                which the targets reading its outputs depend on
 
-The commands of the modules (actions) are not generated yet.
+The flags every module of a platform has are config("compile") of
+//build/ya2gn/gn. The -D flags of the build are the [flags] of the ya.conf
+files of the tree (evaluate.overrides).
 
 Usage: gen.py ROOT OUT DIR...   (writes OUT/<dir>/BUILD.gn)
 """

@@ -31,7 +31,7 @@ def main():
     modules = collections.Counter()
     conf_cache = {}
     for plat in evaluate.PLATFORMS:
-        conf = confeval.Conf(root, evaluate.PLATFORMS[plat], conf_cache, evaluate.OVERRIDES,
+        conf = confeval.Conf(root, evaluate.PLATFORMS[plat], conf_cache, evaluate.overrides(root),
                              evaluate.TOOLCHAINS[plat])
         ev = evaluate.Evaluator(root, plat, cache, conf)
         for f in files:

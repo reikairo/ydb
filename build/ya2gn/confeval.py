@@ -197,8 +197,8 @@ class Cond:
 class Conf:
     """The configuration for one platform. `platform` is the dict of the
     variables ymake_conf.py emits (evaluate.PLATFORMS); `overrides` are
-    fixed like `ya make -DNAME=VALUE`: assignments in the conf do not
-    change them."""
+    fixed like `ya make -DNAME=VALUE`: `=` in the conf does not change
+    them, `+=` appends (as ya's -DCFLAGS=... gets the conf CFLAGS+=)."""
 
     def __init__(self, root, platform, parse_cache=None, overrides=None, toolchain=()):
         self.root = root
@@ -253,7 +253,7 @@ class Conf:
                 if eager:
                     self._import(it.path)
             elif isinstance(it, yaconf.Assign):
-                if it.name in self.overrides:
+                if it.name in self.overrides and it.op != "+=":
                     continue
                 self.ops.setdefault(it.name, []).append(Op(it.op, it.value, conds))
                 if conds:
@@ -299,7 +299,7 @@ class Conf:
                 self.skipped[kind] = self.skipped.get(kind, 0) + 1
 
     def assign(self, name, op, value):
-        if name in self.overrides:
+        if name in self.overrides and op != "+=":
             return
         self._expanded.clear()
         old = self.raw.get(name, "")

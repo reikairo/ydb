@@ -23,7 +23,7 @@ class Graph:
     def __init__(self, root, platform):
         self.root = root
         self.platform = platform
-        conf = confeval.Conf(root, evaluate.PLATFORMS[platform], None, evaluate.OVERRIDES,
+        conf = confeval.Conf(root, evaluate.PLATFORMS[platform], None, evaluate.overrides(root),
                              evaluate.TOOLCHAINS[platform])
         self.ev = evaluate.Evaluator(root, platform, {}, conf)
         self.variants = {}      # dir -> [Module]
