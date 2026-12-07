@@ -15,6 +15,7 @@ outputs are made first. A command running clang or clang++ (the
 C_COMPILER/CXX_COMPILER of the conf) runs the one in $(CLANG_ROOT)/bin; the
 clang of $(CLANG_ROOT) gets --cc-flags (the sysroot of the GN toolchain)
 after it, also when a wrapper runs it (LLVM_BC: clang_wrapper.py).
+$(CLANG_ROOT)/bin comes first in the PATH of the commands.
 """
 
 import argparse
@@ -64,6 +65,10 @@ def main():
         cwd = sub(c["cwd"]) if c.get("cwd") else roots["$(BUILD_ROOT)"]
         env = dict(os.environ)
         env["ARCADIA_ROOT_DISTBUILD"] = roots["$(SOURCE_ROOT)"]
+        # the bare clang++ a script runs itself (build_info_gen.py: the
+        # compiler of the __args file, `clang++ --version`) is that clang too
+        if "$(CLANG_ROOT)" in roots:
+            env["PATH"] = roots["$(CLANG_ROOT)"] + "/bin" + os.pathsep + env.get("PATH", "")
         env.update({k: sub(v) for k, v in c.get("env", {}).items()})
         stdout = None
         if c.get("stdout"):
