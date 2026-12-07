@@ -53,6 +53,20 @@ COMPILED = {"c", "cc", "cpp", "cxx", "C", "m", "mm", "S", "s",
 HEADERS = {"h", "hh", "hpp", "inc", "ipp"}
 COMPILE_CONFIG = "//build/ya2gn/gn:compile"
 COMPILE_TAIL = "//build/ya2gn/gn:compile_tail"
+# the VCS data of the build ($(VCS)/vcs.json of ya), from git; made again
+# when HEAD moves (the git files are the inputs)
+VCS_JSON = "//build/ya2gn/gn:vcs_json"
+VCS_JSON_ACTION = '''
+action("vcs_json") {
+  script = "//build/ya2gn/vcs_json.py"
+  inputs = exec_script("//build/ya2gn/vcs_json.py", [ "--inputs", rebase_path("//") ], "list lines")
+  outputs = [ "$root_gen_dir/vcs.json" ]
+  args = [
+    rebase_path("//"),
+    rebase_path("$root_gen_dir/vcs.json", root_build_dir),
+  ]
+}
+'''
 TYPES = {"Library": "static_library", "Program": "executable"}
 
 
@@ -179,6 +193,7 @@ class Generator:
         self.lang_memo = {}
 
     def closure(self, dirs):
+        self.roots = {os.path.normpath(d) for d in dirs}
         for p, g in self.graphs.items():
             todo = []
             for d in dirs:
@@ -416,7 +431,8 @@ class Generator:
                 # of every compilation in the ya graph)
                 + 'config("compile") {\n  include_dirs = [\n    "$root_gen_dir",\n    "//",\n  ]\n%s%s}\n'
                 % (root_defs(head), head)
-                + '\nconfig("compile_tail") {\n%s%s}\n' % (root_defs(tail), tail))
+                + '\nconfig("compile_tail") {\n%s%s}\n' % (root_defs(tail), tail)
+                + VCS_JSON_ACTION)
 
     def name(self, m):
         base = os.path.basename(m.path) or "root"
@@ -598,6 +614,31 @@ class Generator:
             main.add("ldflags", ['"--ya-link-order=" + rebase_path(%s, root_build_dir)' % path])
             main.add("deps", [":" + order.name])
             acts.append(order)
+            # $GENERATE_VCS_C_INFO_NODEP of _LINK_EXE (conf/linkers/ld.conf):
+            # vcs_info.py writes $BINDIR/__vcs_version__.c (GetProgramCommitId
+            # and the like of library/cpp/svnversion), linked into the program
+            vcs = Target("action", name + "__vcs_version")
+            vcs.attrs["script"] = [gn_string("//build/scripts/vcs_info.py")]
+            src = '"$target_gen_dir/__vcs_version__.c"'
+            iface = '"//build/scripts/c_templates/svn_interface.c"'
+            vcs.attrs["outputs"] = [src]
+            if m.path in self.roots:
+                vcs.attrs["inputs"] = ['"$root_gen_dir/vcs.json"', iface]
+                vcs.attrs["args"] = ['rebase_path("$root_gen_dir/vcs.json", root_build_dir)',
+                                     "rebase_path(%s, root_build_dir)" % src,
+                                     "rebase_path(%s, root_build_dir)" % iface]
+                vcs.add("deps", [VCS_JSON])
+            else:
+                # a tool the build runs gets the defaults (no-vcs): with the
+                # commit in it every commit would relink protoc and the like,
+                # and ninja would run every command of theirs again (ya keeps
+                # its outputs by their content, GN actions have no restat)
+                vcs.attrs["inputs"] = [iface]
+                vcs.attrs["args"] = ['"no-vcs"', '"-"', "rebase_path(%s, root_build_dir)" % src,
+                                     "rebase_path(%s, root_build_dir)" % iface]
+            main.add("sources", [src])
+            main.add("deps", [":" + vcs.name])
+            acts.append(vcs)
         out.extend(configs)
         out.extend(file_configs)
         out.append(main)
