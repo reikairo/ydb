@@ -50,6 +50,12 @@ def items(os_name, arch):
     if macos:
         platform.append("-mmacosx-version-min=" + MACOS_VERSION_MIN)
     emit("C_FLAGS_PLATFORM", platform)
+    # the linux sysroot ya builds with: LINUX_SDK_DEFAULT, Ubuntu 16.04 (glibc
+    # 2.23: libc_compat gives it getrandom and sys/random.h); the GN build
+    # takes the same resource as linux_sysroot (BUILDCONFIG.gn)
+    if linux:
+        emit("PERL_SDK", "ubuntu-16")
+        emit("OS_SDK", "ubuntu-16")
 
     # GnuCompiler (is_release: relwithdebinfo is a release type)
     debug_info = ["-g", "-fdebug-default-version=4"]

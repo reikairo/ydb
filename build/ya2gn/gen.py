@@ -626,6 +626,11 @@ class Generator:
                 else:
                     self.no_rule["LD_PLUGIN"] += 1
             main.add("ldflags", ['"--ya-link-order=" + rebase_path(%s, root_build_dir)' % path])
+            # the system libraries (-Wl,-lpthread,-lc on linux: the sysroot's
+            # glibc has pthread outside libc)
+            for v in model.LINK_VARS:
+                for f in model.join_flag_args(m.flags.get(v, [])):
+                    add_flag(main, "ldflags", f)
             main.add("deps", [":" + order.name])
             acts.append(order)
             # $GENERATE_VCS_C_INFO_NODEP of _LINK_EXE (conf/linkers/ld.conf):

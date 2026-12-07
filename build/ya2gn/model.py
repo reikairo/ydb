@@ -35,6 +35,9 @@ FLAG_VARS = (
     "CFLAGS", "CXXFLAGS", "CONLYFLAGS",
 )
 
+# conf variables of the link line of a program, after LDFLAGS (_EXE_FLAGS)
+LINK_VARS = ("C_SYSTEM_LIBRARIES_INTERCEPT", "C_SYSTEM_LIBRARIES")
+
 # variables of the module the generator reads
 MODEL_VARS = (
     "NOUTIL", "NO_RUNTIME", "USE_ARCADIA_LIBM", "NO_COMPILER_WARNINGS", "NO_WSHADOW",
@@ -505,6 +508,13 @@ def build(ev, root):
             glob = False
     for v in FLAG_VARS:
         val = ev.vars.get(v)
+        if val:
+            m.flags[v] = split_flags(val)
+    # the system libraries of the link of a program (_EXE_FLAGS of
+    # conf/linkers/ld.conf), variables of the conf, not of the module:
+    # linux "-nodefaultlibs -Wl,-lpthread,-lc -lm", macos "-lm"
+    for v in LINK_VARS:
+        val = ev.evaluator.base(v, ev.scope)
         if val:
             m.flags[v] = split_flags(val)
     for cmd in m.commands:
