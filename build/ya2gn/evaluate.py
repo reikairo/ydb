@@ -143,6 +143,12 @@ def overrides(root):
     return out
 
 
+def _plugin_linker_script(args, ev=None, scope=None):
+    """LINKER_SCRIPT of build/plugins/linker_script.py: the scripts are
+    global sources ($LINKER_SCRIPT_VALUE of ld.conf passes them with -T)."""
+    return [("SRCS", ["GLOBAL", a]) for a in args if a.endswith((".ld", ".ld.in"))]
+
+
 def _plugin_copy(args, ev=None, scope=None):
     """COPY of build/plugins/cp.py: COPY_FILE of each file."""
     words = " ".join(args).split()
@@ -273,6 +279,7 @@ def _plugin_llvm_bc(args, ev, scope):
 PLUGINS = {
     **pyplugins.PLUGINS,
     "COPY": _plugin_copy,
+    "LINKER_SCRIPT": _plugin_linker_script,
     "RESOURCE_FILES": _plugin_resource_files,
     "LLVM_BC": _plugin_llvm_bc,
 }

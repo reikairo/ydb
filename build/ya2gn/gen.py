@@ -631,6 +631,15 @@ class Generator:
             for v in model.LINK_VARS:
                 for f in model.join_flag_args(m.flags.get(v, [])):
                     add_flag(main, "ldflags", f)
+            # LINKER_SCRIPT of the program ($LINKER_SCRIPT_VALUE of ld.conf:
+            # -T for the global .ld sources): strip_debug.ld of ydbd on linux
+            # drops .debug_aranges, whose 32-bit offsets into a .debug_info of
+            # more than 4 GiB do not fit (icudt79_dat.rodata.o of yasm)
+            for s in m.sources:
+                if s.is_global and ext(s.path) == "ld":
+                    p = gn_path(s.path)
+                    main.add("ldflags", ['"-Wl,-T," + rebase_path(%s, root_build_dir)' % p])
+                    main.add("inputs", [p])
             main.add("deps", [":" + order.name])
             acts.append(order)
             # $GENERATE_VCS_C_INFO_NODEP of _LINK_EXE (conf/linkers/ld.conf):
