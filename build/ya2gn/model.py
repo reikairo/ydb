@@ -397,7 +397,8 @@ def build(ev, root):
             copies.append(c.args)
             continue
         if name == "RESOURCE":
-            cmd = resource_command(c.args, root, moddir, m.srcdirs, m.platform)
+            cmd = resource_command(c.args, root, moddir, m.srcdirs, m.platform,
+                                   {o for x in m.commands for o in x.outputs})
             if cmd is not None:
                 m.commands.append(cmd)
                 m.sources.append(Source(cmd.outputs[0], True, True))
@@ -635,7 +636,7 @@ _QUOTED_VALUE_RE = re.compile(r'^([^="]*)="(.*)"$', re.S)
 _RESOURCE_FLAGS = ("DONT_PARSE", "DONT_COMPRESS", "FORCE_TEXT")
 
 
-def resource_command(args, root, moddir, srcdirs, platform=""):
+def resource_command(args, root, moddir, srcdirs, platform="", outputs=()):
     """RESOURCE([FORCE_TEXT] [Src Key]* [- Key=Value]*), built into ymake: the
     files go into an object of the module, compressed by tools/rescompressor,
     with the registration tools/rescompiler writes (build/scripts/objcopy.py
@@ -662,6 +663,11 @@ def resource_command(args, root, moddir, srcdirs, platform=""):
         return None
     digest = hashlib.md5("\n".join(inputs + keys + kvs).encode()).hexdigest()[:26]
     out = "$(BUILD_ROOT)/%s/objcopy_%s.o" % (moddir, digest)
+    # a file of the module that is not in the tree is its output: RESOURCE of
+    # LLVM_BC gets YtCodecFuncs_optimized.16.bc ($(BUILD_ROOT)/... in the ya
+    # graph). The name of the object keeps the digest of the name as written
+    inputs = ["$(BUILD_ROOT)/" + p if not p.startswith("$(") and not os.path.exists(os.path.join(root, p))
+              and "$(BUILD_ROOT)/" + p in outputs else p for p in inputs]
     cmd = Command("RESOURCE", "", {"Inputs": inputs, "Keys": keys, "Kvs": kvs}, [out], [],
                   inputs=list(inputs), tools=["tools/rescompressor", "tools/rescompiler"])
     # the command of the ya graph (keys in base64, as objcopy.py reads them)
