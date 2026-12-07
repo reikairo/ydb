@@ -299,12 +299,14 @@ def expand(text, lookup, unknown=None, call=None, params=None, literals=True):
             if not colon:
                 name, mods_text = inner, ""
             name = name.strip()
-            if re.fullmatch(r"\$[A-Za-z_][A-Za-z0-9_]*", name):
-                # the name of the variable is the value of another one
-                # (${suf=Visitor.h;noext:$VISITOR}, VISITOR?"GRAMMAR":"_ANTLR4_EMPTY")
-                got = lookup(name[1:])
-                if got:
-                    name = got[0]
+            if re.fullmatch(r"[A-Za-z0-9_]*(?:\$[A-Za-z_][A-Za-z0-9_]*[A-Za-z0-9_]*)+", name):
+                # the name of the variable is made of the values of others
+                # (${suf=Visitor.h;noext:$VISITOR} and ${_ANTLR4_VISITOR_$VISITOR},
+                # VISITOR?"GRAMMAR":"_ANTLR4_EMPTY": -visitor or -no-visitor)
+                def part(m):
+                    got = lookup(m.group(1))
+                    return got[0] if got else m.group(0)
+                name = re.sub(r"\$([A-Za-z_][A-Za-z0-9_]*)", part, name)
             if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
                 # a quoted literal (${input:"x"}) or something unparsed
                 lit = _unquote(name)
