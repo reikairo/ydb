@@ -31,6 +31,16 @@ _NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _TRUE = ("true", "yes", "1", "on")
 
 
+class _Arg(str):
+    """An argument of a macro call with the roles of its word (input, tmp)."""
+
+    def __new__(cls, text, roles, ref):
+        s = super().__new__(cls, text)
+        s.roles = roles
+        s.ref = ref
+        return s
+
+
 @dataclass
 class Word:
     text: str
@@ -187,7 +197,8 @@ class CmdEval:
             return []
         words, text = self.raw(name, frame)
         if words is not None:
-            return [Word(w) for w in words]
+            return [Word(str(w), dict(w.roles), w.ref) if isinstance(w, _Arg) else Word(w)
+                    for w in words]
         if text is not None:
             return self.expand(text, frame, out, stack + (name,))
         return [Word("$" + name)]
@@ -251,7 +262,12 @@ class CmdEval:
             return self.if_(argtext, frame, out, stack)
         if self.conf is None or name not in self.conf.macros:
             return None
-        args = [w.text for w in self.expand(argtext, frame, out, stack)]
+        # an input or a temporary file passed as an argument stays one where
+        # the macro names its parameter: $_SRC_yasm_helper($SRC ${input:SRC})
+        # gives ${SRCIN} the input (yasm reads it from the source root), $SRC
+        # stays a name
+        args = [_Arg(w.text, w.roles, w.ref) if "input" in w.roles or "tmp" in w.roles else w.text
+                for w in self.expand(argtext, frame, out, stack)]
         m = self.ev.pick(name, args)
         if m is None:
             return None

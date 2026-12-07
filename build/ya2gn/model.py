@@ -52,6 +52,10 @@ COMPILED = {"c", "cc", "cpp", "cxx", "C", "m", "mm", "S", "s", "asm"}
 # like): a command of the conf compiles the file, its .o is an object of the
 # module. (SRC(file flags), macro _SRC, is a source with flags instead.)
 OBJECT_MACROS = {"_SRC_CPP_CUSTOM_FLAGS", "_SRC_C_CUSTOM_FLAGS"}
+# what the toolchain of GN compiles itself (gen.COMPILED): the .o of a _SRC
+# command with such an input is that of SRC(file flags), which the module
+# compiles as a source with flags
+GN_COMPILED = {"c", "cc", "cpp", "cxx", "C", "m", "mm", "S", "s"}
 
 SOURCE_EXTS = {
     "c", "cc", "cpp", "cxx", "C", "m", "mm", "S", "s", "asm", "masm", "yasm",
@@ -278,6 +282,7 @@ def render_argv(words, main, root, moddir, srcdirs, from_srcs=False):
     (RUN_PYTHON3(gen.py x.txt IN x.txt)) is that input's path, as ymake
     resolves it."""
     inputs = {}
+    tmps = {}
     for w in words:
         ref = w.ref if w.ref is not None else w.text
         if w.has("input") and not w.has("tool") and not w.has("output") and ref and not ref.startswith("$"):
@@ -285,6 +290,14 @@ def render_argv(words, main, root, moddir, srcdirs, from_srcs=False):
         elif w.has("output") and ref and not ref.startswith("$"):
             # an argument naming an output (RUN_PROGRAM(... -o x.h OUT x.h))
             inputs.setdefault(ref, _output_path(w, main, root, moddir, from_srcs))
+        elif w.has("tmp") and ref and not ref.startswith("$"):
+            # a temporary file: an output of the same name if the command
+            # has one (the header bison --defines writes, which _BISON_PP
+            # names ${tmp;nopath...}), else in the build directory of the
+            # module, so that modules do not share it (the .asm of
+            # RODATA_COMPILE); also where a later step names it without the
+            # role
+            tmps.setdefault(ref, _output_path(w, main, root, moddir, from_srcs))
         elif w.has("tool") and ref and not ref.startswith("$"):
             # a tool named in the arguments: --plugin=x=contrib/tools/p
             # with TOOL contrib/tools/p
@@ -292,6 +305,8 @@ def render_argv(words, main, root, moddir, srcdirs, from_srcs=False):
             if d.startswith(root.rstrip("/") + "/"):
                 d = d[len(root.rstrip("/")) + 1:]
             inputs.setdefault(d, "$(TOOL:%s)" % d)
+    for ref, path in tmps.items():
+        inputs.setdefault(ref, path)
     segs = [{"args": [], "cwd": None, "stdout": None, "env": {}}]
     for w in words:
         if w.has("hide") or w.has("kv"):
@@ -311,6 +326,8 @@ def render_argv(words, main, root, moddir, srcdirs, from_srcs=False):
         elif w.has("output"):
             path = _output_path(w, main, root, moddir, from_srcs)
             rendered = path[len("$(BUILD_ROOT)/"):] if w.has("rootrel") else path
+        elif w.has("tmp") and ref and not ref.startswith("$"):
+            rendered = inputs[ref]     # see tmps above
         elif w.has("input") and ref and (not ref.startswith("$") or ref.startswith("$(")):
             path = _input_path(ref, root, moddir, srcdirs)
             if not path.startswith("$(") and not os.path.exists(os.path.join(root, path)):
@@ -473,6 +490,11 @@ def build(ev, root):
         for o in cmd.auto_outputs:
             ext = o.rsplit(".", 1)[-1] if "." in os.path.basename(o) else ""
             if ext in COMPILED or (ext == "o" and cmd.macro in OBJECT_MACROS):
+                m.sources.append(Source(o, False, True))
+            elif ext == "o" and cmd.macro == "_SRC" and not any(
+                    i.rsplit(".", 1)[-1] in GN_COMPILED for i in cmd.inputs):
+                # the object of a file the toolchain does not compile: .asm
+                # (yasm), .rodata on x86_64 (rodata2asm.py and yasm)
                 m.sources.append(Source(o, False, True))
     for args in copies:
         # COPY_FILE(File Dest [AUTO] [TEXT] [OUTPUT_INCLUDES...] [INDUCED_DEPS...])

@@ -277,8 +277,10 @@ PLUGINS = {
     "LLVM_BC": _plugin_llvm_bc,
 }
 
-# extensions SRCS compiles directly (no _SRC command evaluated for them)
-COMPILED_EXTS = {"c", "cc", "cpp", "cxx", "C", "m", "mm", "S", "s", "asm", "h", "hh",
+# extensions SRCS compiles directly (no _SRC command evaluated for them).
+# Not .asm: its _SRC runs the assembler of the conf (yasm on x86_64), and
+# the toolchain of GN has none
+COMPILED_EXTS = {"c", "cc", "cpp", "cxx", "C", "m", "mm", "S", "s", "h", "hh",
                  "hpp", "hxx", "H", "inc", "ipp", "def", "auxcpp", "sfdl"}
 
 # the calls whose conf macro is not expanded: the module model implements
