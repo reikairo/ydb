@@ -104,11 +104,16 @@ toolchain("clang") {
     default_output_dir = "{{root_out_dir}}"
     # link.py puts the archives in the order of ya (see there)
     _link = "python3 " + rebase_path("//build/ya2gn/link.py", root_build_dir)
+    # the objects and archives in a response file: ninja runs a command as
+    # one argument of sh -c, which linux limits to 128 KiB (the ydbd link
+    # has more); link.py reads the file and runs the linker with them
+    rspfile = "$outfile.rsp"
+    rspfile_content = "{{inputs}} {{solibs}}"
     if (current_os == "mac") {
-      command = "$_link $ld $sysroot {{ldflags}} -o $outfile {{inputs}} {{solibs}} {{libs}} {{frameworks}}"
+      command = "$_link $ld $sysroot {{ldflags}} -o $outfile @$rspfile {{libs}} {{frameworks}}"
     } else {
       # archives in a group: the order of PEERDIR is not a link order
-      command = "$_link $ld $sysroot {{ldflags}} -o $outfile -Wl,--start-group {{inputs}} {{solibs}} -Wl,--end-group {{libs}}"
+      command = "$_link $ld $sysroot {{ldflags}} -o $outfile -Wl,--start-group @$rspfile -Wl,--end-group {{libs}}"
     }
     description = "LINK $outfile"
     outputs = [ outfile ]

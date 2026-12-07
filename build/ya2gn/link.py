@@ -24,6 +24,7 @@ PY_SRCS); they run before the linker as in link_exe.py (run_plugins).
 
 import json
 import os
+import shlex
 import subprocess
 import sys
 
@@ -46,8 +47,23 @@ def run_plugins(args, plugins, inputs):
     return [args[0]] + rest[:ib] + rest[ie + 1:]
 
 
+def expand(args):
+    """The arguments with each @FILE (the response file of the toolchain:
+    objects and archives) replaced by the words of the file. The linker gets
+    them as separate arguments: each is short, while the command ninja runs
+    is one argument of sh -c (128 KiB on linux)."""
+    out = []
+    for a in args:
+        if a.startswith("@") and os.path.isfile(a[1:]):
+            with open(a[1:]) as f:
+                out.extend(shlex.split(f.read()))
+        else:
+            out.append(a)
+    return out
+
+
 def main():
-    args = sys.argv[1:]
+    args = expand(sys.argv[1:])
     order_files = [a[len(FLAG):] for a in args if a.startswith(FLAG)]
     args = [a for a in args if not a.startswith(FLAG)]
     if order_files:
