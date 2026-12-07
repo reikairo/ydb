@@ -48,6 +48,10 @@ MODEL_VARS = (
 
 # the outputs of commands that are compiled into the module
 COMPILED = {"c", "cc", "cpp", "cxx", "C", "m", "mm", "S", "s", "asm"}
+# the compilations with flags of their own (SRC_C_SSE41, SRC_C_AVX2 and the
+# like): a command of the conf compiles the file, its .o is an object of the
+# module. (SRC(file flags), macro _SRC, is a source with flags instead.)
+OBJECT_MACROS = {"_SRC_CPP_CUSTOM_FLAGS", "_SRC_C_CUSTOM_FLAGS"}
 
 SOURCE_EXTS = {
     "c", "cc", "cpp", "cxx", "C", "m", "mm", "S", "s", "asm", "masm", "yasm",
@@ -468,7 +472,7 @@ def build(ev, root):
             continue
         for o in cmd.auto_outputs:
             ext = o.rsplit(".", 1)[-1] if "." in os.path.basename(o) else ""
-            if ext in COMPILED:
+            if ext in COMPILED or (ext == "o" and cmd.macro in OBJECT_MACROS):
                 m.sources.append(Source(o, False, True))
     for args in copies:
         # COPY_FILE(File Dest [AUTO] [TEXT] [OUTPUT_INCLUDES...] [INDUCED_DEPS...])
