@@ -15,9 +15,13 @@ config("compile") {
   _ya_source_root = get_path_info(rebase_path("//BUILD.gn"), "dir")
   _ya_build_root = rebase_path(root_gen_dir)
   _ya_tool_root = rebase_path(root_out_dir)
+  _ya_source_root_rel = get_path_info(rebase_path("//BUILD.gn", root_build_dir), "dir")
+  _ya_build_root_rel = rebase_path(root_gen_dir, root_build_dir)
   cflags = [
     "-fdebug-prefix-map=$_ya_build_root=/-B",
+    "-fdebug-prefix-map=$_ya_build_root_rel=/-B",
     "-fdebug-prefix-map=$_ya_source_root=/-S",
+    "-fdebug-prefix-map=$_ya_source_root_rel=/-S",
     "-fdebug-prefix-map=$_ya_tool_root=/-T",
     "-Xclang", "-fdebug-compilation-dir",
     "-Xclang", "/tmp",
@@ -69,12 +73,26 @@ config("compile_tail") {
   _ya_source_root = get_path_info(rebase_path("//BUILD.gn"), "dir")
   _ya_build_root = rebase_path(root_gen_dir)
   _ya_tool_root = rebase_path(root_out_dir)
+  _ya_source_root_rel = get_path_info(rebase_path("//BUILD.gn", root_build_dir), "dir")
+  _ya_build_root_rel = rebase_path(root_gen_dir, root_build_dir)
   cflags_cc = [
     "-Wno-builtin-macro-redefined",
     "-D__DATE__=\"Jan 10 2019\"",
     "-D__TIME__=\"00:00:00\"",
     "-fmacro-prefix-map=$_ya_build_root/=",
+    "-fmacro-prefix-map=$_ya_build_root_rel/=",
     "-fmacro-prefix-map=$_ya_source_root/=",
+    "-fmacro-prefix-map=$_ya_source_root_rel/=",
     "-fmacro-prefix-map=$_ya_tool_root/=",
+  ]
+}
+
+action("vcs_json") {
+  script = "//build/ya2gn/vcs_json.py"
+  inputs = exec_script("//build/ya2gn/vcs_json.py", [ "--inputs", rebase_path("//") ], "list lines")
+  outputs = [ "$root_gen_dir/vcs.json" ]
+  args = [
+    rebase_path("//"),
+    rebase_path("$root_gen_dir/vcs.json", root_build_dir),
   ]
 }

@@ -87,7 +87,16 @@ def gn_path(p):
 # the roots of ya in flags, as GN sees them (defined in the block that uses them)
 ROOT_VARS = (("$(SOURCE_ROOT)", "_ya_source_root", 'get_path_info(rebase_path("//BUILD.gn"), "dir")'),
              ("$(BUILD_ROOT)", "_ya_build_root", "rebase_path(root_gen_dir)"),
-             ("$(TOOL_ROOT)", "_ya_tool_root", "rebase_path(root_out_dir)"))
+             ("$(TOOL_ROOT)", "_ya_tool_root", "rebase_path(root_out_dir)"),
+             # the same roots as ninja gives them to the compiler: relative to the build dir
+             ("$(SOURCE_ROOT@rel)", "_ya_source_root_rel",
+              'get_path_info(rebase_path("//BUILD.gn", root_build_dir), "dir")'),
+             ("$(BUILD_ROOT@rel)", "_ya_build_root_rel", "rebase_path(root_gen_dir, root_build_dir)"))
+
+# ya gives the compiler absolute paths and maps the roots away; ninja gives paths
+# relative to the build dir (../src/ydb/..., gen/ydb/...), so each map of a root
+# goes twice
+PREFIX_MAPS = ("-fmacro-prefix-map=", "-fdebug-prefix-map=", "-ffile-prefix-map=")
 
 
 def gn_flag(f):
@@ -135,6 +144,11 @@ def add_flag(target, attr, f):
         target.add("frameworks", [gn_string(f.split(model.FLAG_ARG_SEP, 1)[1] + ".framework")])
     else:
         target.add(attr, [gn_flag(f)])
+        if f.startswith(PREFIX_MAPS):
+            for root in ("$(SOURCE_ROOT)", "$(BUILD_ROOT)"):
+                if f.split("=", 1)[1].startswith(root):
+                    rel = f.replace(root, root[:-1] + "@rel)", 1)
+                    target.add(attr, [gn_flag(rel)])
 
 
 def ext(path):
